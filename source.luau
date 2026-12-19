@@ -4,6 +4,7 @@ local UserInputService = game:GetService("UserInputService")
 local Players = game:GetService("Players")
 local TextService = game:GetService("TextService")
 local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
 
 -- Instances
 local player = Players.LocalPlayer
@@ -14,6 +15,67 @@ local UD2_N = UDim2.new
 local C3_FRGB = Color3.fromRGB
 
 local Library = {}
+
+local DOCK_TAP_SLOP = 10
+local DOCK_MOUSE_SLOP = 5
+
+local HapticService = nil
+pcall(function()
+	HapticService = game:GetService("HapticService")
+end)
+
+local HapticState = { Enabled = true, Sequence = 0, LastSelect = 0 }
+
+-- Each pulse is { delay, duration, intensity }. Mobile vibration support differs between
+-- devices, so playback never checks IsVibrationSupported and every call is wrapped in pcall.
+local HAPTIC_PATTERNS = {
+	Grab = { { 0, 0.03, 0.4 } },
+	Tick = { { 0, 0.02, 0.3 } },
+	Select = { { 0, 0.015, 0.25 } },
+	Undock = { { 0, 0.09, 1 } },
+	Dock = { { 0, 0.04, 0.7 }, { 0.07, 0.05, 0.9 } },
+}
+
+local function SetHapticMotor(intensity)
+	pcall(function()
+		HapticService:SetMotor(Enum.UserInputType.Touch, Enum.VibrationMotor.Large, intensity)
+	end)
+end
+
+local function PlayHaptic(name)
+	if not HapticState.Enabled or not HapticService or not UserInputService.TouchEnabled then
+		return
+	end
+	local pattern = HAPTIC_PATTERNS[name]
+	if not pattern then
+		return
+	end
+	if name == "Select" then
+		local now = os.clock()
+		if now - HapticState.LastSelect < 0.08 then
+			return
+		end
+		HapticState.LastSelect = now
+	end
+	for _, pulse in pattern do
+		local delay, duration, intensity = pulse[1], pulse[2], pulse[3]
+		local function pulseOn()
+			HapticState.Sequence += 1
+			local id = HapticState.Sequence
+			SetHapticMotor(intensity)
+			task.delay(duration, function()
+				if HapticState.Sequence == id then
+					SetHapticMotor(0)
+				end
+			end)
+		end
+		if delay <= 0 then
+			pulseOn()
+		else
+			task.delay(delay, pulseOn)
+		end
+	end
+end
 
 local ActiveWindows = {}
 local GlobalMaidList = {}
@@ -111,6 +173,21 @@ KeyInputElement.__index = KeyInputElement
 
 local ColorPickerElement = {}
 ColorPickerElement.__index = ColorPickerElement
+
+local CheckboxElement = {}
+CheckboxElement.__index = CheckboxElement
+
+local TextAreaElement = {}
+TextAreaElement.__index = TextAreaElement
+
+local DividerElement = {}
+DividerElement.__index = DividerElement
+
+local ProgressBarElement = {}
+ProgressBarElement.__index = ProgressBarElement
+
+local GlobalProgressBar = {}
+GlobalProgressBar.__index = GlobalProgressBar
 
 local Section = {}
 Section.__index = Section
@@ -226,6 +303,7 @@ type ThemeColors = {
 type SectionConfig = {
 	Title: string?,
 	StartCollapsed: boolean?,
+	Undockable: boolean?,
 	ListConfig: { [string]: any }?,
 }
 
@@ -430,6 +508,118 @@ type ColorPickerElement = {
 	Destroy: (self: ColorPickerElement) -> (),
 }
 
+type CheckboxConfig = {
+	Text: string?,
+	Default: boolean?,
+	ListOrder: number?,
+	Callback: ((boolean) -> ())?,
+}
+
+type CheckboxElement = {
+	Frame: Frame,
+	Label: TextLabel,
+	Box: Frame,
+	SetVisible: (self: CheckboxElement, visible: boolean) -> (),
+	SetText: (self: CheckboxElement, text: string) -> (),
+	SetValue: (self: CheckboxElement, value: boolean) -> (),
+	GetValue: (self: CheckboxElement) -> boolean,
+	Destroy: (self: CheckboxElement) -> (),
+}
+
+type TextAreaConfig = {
+	Text: string?,
+	Default: string?,
+	PlaceHolder: string?,
+	Height: number?,
+	CharacterLimit: number?,
+	ListOrder: number?,
+	Callback: ((string) -> ())?,
+}
+
+type TextAreaElement = {
+	Frame: Frame,
+	TextBox: TextBox,
+	SetVisible: (self: TextAreaElement, visible: boolean) -> (),
+	SetText: (self: TextAreaElement, text: string) -> (),
+	GetText: (self: TextAreaElement) -> string,
+	SetCharacterLimit: (self: TextAreaElement, limit: number?) -> (),
+	GetCharacterLimit: (self: TextAreaElement) -> number?,
+	Destroy: (self: TextAreaElement) -> (),
+}
+
+type DividerConfig = {
+	Thickness: number?,
+	Transparency: number?,
+	Spacing: number?,
+	Color: Color3?,
+	ListOrder: number?,
+}
+
+type DividerElement = {
+	Frame: Frame,
+	Line: Frame,
+	SetVisible: (self: DividerElement, visible: boolean) -> (),
+	SetThickness: (self: DividerElement, thickness: number) -> (),
+	SetSpacing: (self: DividerElement, spacing: number) -> (),
+	SetTransparency: (self: DividerElement, transparency: number) -> (),
+	Destroy: (self: DividerElement) -> (),
+}
+
+type ProgressBarConfig = {
+	Text: string?,
+	Default: number?,
+	Value: number?,
+	Max: number?,
+	ShowPercentage: boolean?,
+	Format: ((number, number) -> string)?,
+	ValueText: string?,
+	ListOrder: number?,
+	Callback: ((number) -> ())?,
+}
+
+type ProgressBarElement = {
+	Frame: Frame,
+	Label: TextLabel,
+	ValueLabel: TextLabel,
+	Fill: Frame,
+	SetVisible: (self: ProgressBarElement, visible: boolean) -> (),
+	SetValue: (self: ProgressBarElement, value: number) -> (),
+	GetValue: (self: ProgressBarElement) -> number,
+	SetMax: (self: ProgressBarElement, max: number) -> (),
+	GetMax: (self: ProgressBarElement) -> number,
+	GetPercent: (self: ProgressBarElement) -> number,
+	SetText: (self: ProgressBarElement, text: string) -> (),
+	SetValueText: (self: ProgressBarElement, text: string?) -> (),
+	Destroy: (self: ProgressBarElement) -> (),
+}
+
+export type GlobalProgressBarConfig = {
+	Text: string?,
+	Default: number?,
+	Value: number?,
+	Max: number?,
+	ShowPercentage: boolean?,
+	Format: ((number, number) -> string)?,
+	AutoRemove: boolean?,
+	LingerTime: number?,
+	OnComplete: (() -> ())?,
+	OnCancel: (() -> ())?,
+}
+
+export type GlobalProgressBarObject = {
+	SetText: (self: GlobalProgressBarObject, text: string) -> (),
+	GetText: (self: GlobalProgressBarObject) -> string,
+	SetValue: (self: GlobalProgressBarObject, value: number) -> (),
+	GetValue: (self: GlobalProgressBarObject) -> number,
+	SetMax: (self: GlobalProgressBarObject, max: number) -> (),
+	GetMax: (self: GlobalProgressBarObject) -> number,
+	GetPercent: (self: GlobalProgressBarObject) -> number,
+	IsActive: (self: GlobalProgressBarObject) -> boolean,
+	Remove: (self: GlobalProgressBarObject) -> (),
+	Cancel: (self: GlobalProgressBarObject) -> (),
+	Destroy: (self: GlobalProgressBarObject) -> (),
+}
+
 type TabConfig = {
 	Title: string?,
 	Columns: number?,
@@ -456,6 +646,11 @@ type SectionObject = {
 	Dock: (self: SectionObject) -> (),
 	TogglePopout: (self: SectionObject, config: PopoutConfig?) -> (),
 	IsPoppedOut: (self: SectionObject) -> boolean,
+	SetDockMode: (self: SectionObject, active: boolean) -> (),
+	GetDockMode: (self: SectionObject) -> boolean,
+	ToggleDockMode: (self: SectionObject) -> (),
+	SetUndockable: (self: SectionObject, undockable: boolean) -> (),
+	GetUndockable: (self: SectionObject) -> boolean,
 	AddButton: (self: SectionObject, config: ButtonConfig) -> ButtonElement,
 	AddSlider: (self: SectionObject, config: SliderConfig) -> SliderElement,
 	AddToggle: (self: SectionObject, config: ToggleConfig) -> ToggleElement,
@@ -466,6 +661,10 @@ type SectionObject = {
 	AddTextBox: (self: SectionObject, config: TextBoxConfig) -> TextBoxElement,
 	AddColorPicker: (self: SectionObject, config: ColorPickerConfig) -> ColorPickerElement,
 	AddKeybind: (self: SectionObject, config: KeyInputConfig) -> KeyInputElement,
+	AddCheckbox: (self: SectionObject, config: CheckboxConfig) -> CheckboxElement,
+	AddTextArea: (self: SectionObject, config: TextAreaConfig) -> TextAreaElement,
+	AddDivider: (self: SectionObject, config: DividerConfig?) -> DividerElement,
+	AddProgressBar: (self: SectionObject, config: ProgressBarConfig) -> ProgressBarElement,
 }
 
 type ColumnObject = {
@@ -507,6 +706,11 @@ type WindowConfig = {
 	Parent: ScreenGui?,
 	StartVisible: boolean?,
 	ToggleKeybind: Enum.KeyCode?,
+	DockToggle: ("Auto" | boolean)?,
+	UIScale: number?,
+	TextScale: number?,
+	Haptics: boolean?,
+	Undockable: boolean?,
 }
 
 type WindowObject = {
@@ -595,20 +799,50 @@ export type ToastObject = {
 }
 
 -- Functions
-local function CalculateWindowSize()
+local function GetCameraViewport()
 	local Camera = workspace.CurrentCamera
 
 	repeat
 		task.wait()
+		Camera = workspace.CurrentCamera
 	until Camera and Camera.ViewportSize.Magnitude > 100
 
-	local screenSize = Camera.ViewportSize
+	return Camera.ViewportSize
+end
+
+local function IsTouchViewport(viewport)
+	if not UserInputService.TouchEnabled then
+		return false
+	end
+	if not UserInputService.MouseEnabled then
+		return true
+	end
+	viewport = viewport or (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
+	return viewport.Y < 600 or viewport.X < 950
+end
+
+local function ComputeUIScale(viewport)
+	if IsTouchViewport(viewport) then
+		return math.clamp(math.min(viewport.X / 800, viewport.Y / 400), 0.8, 0.95)
+	end
+	return math.clamp(math.min(viewport.X / 640, viewport.Y / 360), 0.75, 1)
+end
+
+local function ComputeTextScale(viewport)
+	if IsTouchViewport(viewport) then
+		return 1.08
+	end
+	if viewport.Y < 480 then
+		return 1.15
+	end
+	return 1
+end
+
+local function CalculateWindowSize(scale)
+	scale = scale or 1
+	local screenSize = GetCameraViewport() / scale
 	local idealWidth = 460
 	local idealHeight = 520
-
-	if screenSize.X >= 1200 then
-		return UD2_N(0, idealWidth, 0, idealHeight)
-	end
 
 	local paddingX = 20
 	local paddingY = 40
@@ -616,14 +850,33 @@ local function CalculateWindowSize()
 	local availableWidth = screenSize.X - paddingX
 	local availableHeight = screenSize.Y - paddingY
 
-	local scale = math.min(
+	if screenSize.X >= 1200 and screenSize.Y >= 600 then
+		return UD2_N(0, idealWidth, 0, idealHeight)
+	end
+
+	if IsTouchViewport(screenSize) then
+		local touchWidth = math.clamp(math.floor(screenSize.X * 0.88), 240, 760)
+		local touchHeight = math.clamp(math.floor(screenSize.Y * 0.8), 240, idealHeight)
+		return UD2_N(0, touchWidth, 0, touchHeight)
+	end
+
+	if screenSize.Y < 600 or screenSize.X < 700 then
+		return UD2_N(
+			0,
+			math.clamp(availableWidth, 240, 760),
+			0,
+			math.clamp(availableHeight, 240, idealHeight)
+		)
+	end
+
+	local fit = math.min(
 		1,
 		availableWidth / idealWidth,
 		availableHeight / idealHeight
 	)
 
-	local width = math.max(math.floor(idealWidth * scale), 240)
-	local height = math.max(math.floor(idealHeight * scale), 240)
+	local width = math.max(math.floor(idealWidth * fit), 240)
+	local height = math.max(math.floor(idealHeight * fit), 240)
 
 	width = math.clamp(width, 240, math.max(availableWidth, 240))
 	height = math.clamp(height, 240, math.max(availableHeight, 240))
@@ -631,10 +884,88 @@ local function CalculateWindowSize()
 	return UD2_N(0, width, 0, height)
 end
 
+local ThemeToken = {}
+ThemeToken.__index = ThemeToken
+
+local ThemeTokens = {}
+for key in COLORS do
+	ThemeTokens[key] = setmetatable({ Key = key }, ThemeToken)
+end
+local T = ThemeTokens
+
+local ThemeBindings = setmetatable({}, { __mode = "k" })
+local ThemeTweens = {}
+
+local function IsThemeToken(value)
+	return type(value) == "table" and getmetatable(value) == ThemeToken
+end
+
+local function BindTheme(inst, prop, key)
+	local bindings = ThemeBindings[inst]
+	if not bindings then
+		bindings = {}
+		ThemeBindings[inst] = bindings
+	end
+	bindings[prop] = key
+end
+
+local function UnbindTheme(inst, prop)
+	local bindings = ThemeBindings[inst]
+	if bindings then
+		bindings[prop] = nil
+		if next(bindings) == nil then
+			ThemeBindings[inst] = nil
+		end
+	end
+end
+
+local function Paint(inst, prop, value)
+	if IsThemeToken(value) then
+		inst[prop] = COLORS[value.Key]
+		BindTheme(inst, prop, value.Key)
+	else
+		inst[prop] = value
+		UnbindTheme(inst, prop)
+	end
+end
+
+local SizeToken = {}
+SizeToken.__index = SizeToken
+local TextScaleState = { Value = 1, Manual = false }
+local TextBases = setmetatable({}, { __mode = "k" })
+
+local function Sz(base)
+	return setmetatable({ Base = base }, SizeToken)
+end
+
+local function IsSizeToken(value)
+	return type(value) == "table" and getmetatable(value) == SizeToken
+end
+
+local function ScaleText(size)
+	return math.max(8, math.floor(size * TextScaleState.Value + 0.5))
+end
+
+local function ApplyTextScale()
+	for inst, base in TextBases do
+		pcall(function()
+			inst.TextSize = ScaleText(base)
+		end)
+	end
+end
+
 local function Create(className, props, children)
 	local inst = Instance.new(className)
 	for k, v in (props or {}) do
-		inst[k] = v
+		if IsThemeToken(v) then
+			inst[k] = COLORS[v.Key]
+			BindTheme(inst, k, v.Key)
+		elseif IsSizeToken(v) then
+			inst[k] = ScaleText(v.Base)
+			TextBases[inst] = v.Base
+		else
+			inst[k] = v
+		end
 	end
 	for _, child in (children or {}) do
 		child.Parent = inst
@@ -644,9 +975,52 @@ end
 
 local function Tween(obj, duration, props, style, direction)
 	local info = TweenInfo.new(duration, style or Enum.EasingStyle.Quint, direction or Enum.EasingDirection.Out)
-	local t = TweenService:Create(obj, info, props)
+	local resolved = props
+	local themed = false
+	for k, v in props do
+		if IsThemeToken(v) then
+			if not themed then
+				resolved = table.clone(props)
+				themed = true
+			end
+			resolved[k] = COLORS[v.Key]
+			BindTheme(obj, k, v.Key)
+		elseif typeof(v) == "Color3" then
+			UnbindTheme(obj, k)
+		end
+	end
+	local t = TweenService:Create(obj, info, resolved)
+	if themed then
+		ThemeTweens[t] = { Object = obj, Props = resolved }
+		t.Completed:Once(function()
+			ThemeTweens[t] = nil
+		end)
+	end
 	t:Play()
 	return t
+end
+
+local function ApplyTheme()
+	for tween, info in table.clone(ThemeTweens) do
+		tween:Cancel()
+		for prop, value in info.Props do
+			if typeof(value) ~= "Color3" then
+				pcall(function()
+					info.Object[prop] = value
+				end)
+			end
+		end
+	end
+	for inst, bindings in ThemeBindings do
+		for prop, key in bindings do
+			local color = COLORS[key]
+			if color then
+				pcall(function()
+					inst[prop] = color
+				end)
+			end
+		end
+	end
 end
 
 local function AddCorner(parent, radius)
@@ -654,7 +1028,7 @@ local function AddCorner(parent, radius)
 end
 
 local function AddStroke(parent, color, thickness)
-	return Create("UIStroke", { Color = color or COLORS.Border, Thickness = thickness or 1, Parent = parent })
+	return Create("UIStroke", { Color = color or T.Border, Thickness = thickness or 1, Parent = parent })
 end
 
 local function AddPadding(parent, all)
@@ -724,7 +1098,7 @@ local function FormatNumber(value, decimals)
 end
 
 local function MeasureKeyWidth(text, minWidth, maxWidth, fontSize, horizontalPadding)
-	fontSize = fontSize or 12
+	fontSize = ScaleText(fontSize or 12)
 	horizontalPadding = horizontalPadding or 24
 	minWidth = minWidth or 50
 	maxWidth = maxWidth or 140
@@ -803,33 +1177,45 @@ function ButtonElement.new(section, config: ButtonConfig): ButtonElement
 	self._maid = Maid.new()
 
 	local frame = section:_CreateElementFrame(config, 36, "Button")
-	frame.BackgroundColor3 = COLORS.Accent
+	Paint(frame, "BackgroundColor3", T.Accent)
 
 	local btn = Create("TextButton", {
 		Size = UD2_N(1, 0, 1, 0),
 		BackgroundTransparency = 1,
 		Text = config.Text or "Button",
 		TextColor3 = C3_FRGB(255, 255, 255),
-		TextSize = 14,
+		TextSize = Sz(14),
 		Font = Enum.Font.GothamBold,
 		Parent = frame,
 	})
 	AddCorner(btn, 8)
 
 	self._maid:Add(btn.MouseEnter:Connect(function()
-		Tween(frame, 0.2, { BackgroundColor3 = COLORS.AccentHover })
+		Tween(frame, 0.2, { BackgroundColor3 = T.AccentHover })
 	end))
 	self._maid:Add(btn.MouseLeave:Connect(function()
-		Tween(frame, 0.2, { BackgroundColor3 = COLORS.Accent })
+		Tween(frame, 0.2, { BackgroundColor3 = T.Accent })
 	end))
-	self._maid:Add(btn.MouseButton1Down:Connect(function()
+	local deferredPress = nil
+	self._maid:Add(btn.MouseButton1Down:Connect(function(x, y)
 		Tween(frame, 0.1, { Size = UD2_N(1, -4, 0, 34) })
+		if section.DockMode then
+			deferredPress = Vector2.new(x or 0, y or 0)
+			return
+		end
 		if config.Callback then
 			config.Callback()
 		end
 	end))
-	self._maid:Add(btn.MouseButton1Up:Connect(function()
+	self._maid:Add(btn.MouseButton1Up:Connect(function(x, y)
 		Tween(frame, 0.1, { Size = UD2_N(1, 0, 0, 36) })
+		if deferredPress then
+			local moved = (Vector2.new(x or 0, y or 0) - deferredPress).Magnitude
+			deferredPress = nil
+			if moved < DOCK_TAP_SLOP and not section:_IsDockSuppressed() and config.Callback then
+				config.Callback()
+			end
+		end
 	end))
 
 
@@ -886,8 +1272,8 @@ function SliderElement.new(section, config: SliderConfig): SliderElement
 		Size = UD2_N(0.6, 0, 1, 0),
 		BackgroundTransparency = 1,
 		Text = config.Text or "Slider",
-		TextColor3 = COLORS.Text,
-		TextSize = 13,
+		TextColor3 = T.Text,
+		TextSize = Sz(13),
 		Font = Enum.Font.GothamMedium,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = topRow,
@@ -896,20 +1282,20 @@ function SliderElement.new(section, config: SliderConfig): SliderElement
 	local valueInputHolder = Create("Frame", {
 		Size = UD2_N(0.35, 0, 1, 0),
 		Position = UD2_N(0.65, 0, 0, 0),
-		BackgroundColor3 = COLORS.InputBg,
+		BackgroundColor3 = T.InputBg,
 		BorderSizePixel = 0,
 		Parent = topRow,
 	})
 	AddCorner(valueInputHolder, 4)
-	AddStroke(valueInputHolder, COLORS.Border, 1)
+	AddStroke(valueInputHolder, T.Border, 1)
 
 	local valueInput = Create("TextBox", {
 		Size = UD2_N(1, -8, 1, 0),
 		Position = UD2_N(0, 4, 0, 0),
 		BackgroundTransparency = 1,
 		Text = FormatNumber(currentValue, decimals),
-		TextColor3 = COLORS.Accent,
-		TextSize = 12,
+		TextColor3 = T.Accent,
+		TextSize = Sz(12),
 		Font = Enum.Font.GothamBold,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		ClearTextOnFocus = false,
@@ -921,7 +1307,7 @@ function SliderElement.new(section, config: SliderConfig): SliderElement
 	local trackHolder = Create("Frame", {
 		Size = UD2_N(1, 0, 0, 8),
 		Position = UD2_N(0, 0, 0, 28),
-		BackgroundColor3 = COLORS.SliderTrack,
+		BackgroundColor3 = T.SliderTrack,
 		BorderSizePixel = 0,
 		Parent = frame,
 	})
@@ -929,7 +1315,7 @@ function SliderElement.new(section, config: SliderConfig): SliderElement
 
 	local fillBar = Create("Frame", {
 		Size = UD2_N((default - min) / (max - min), 0, 1, 0),
-		BackgroundColor3 = COLORS.SliderFill,
+		BackgroundColor3 = T.SliderFill,
 		BorderSizePixel = 0,
 		Parent = trackHolder,
 	})
@@ -949,7 +1335,7 @@ function SliderElement.new(section, config: SliderConfig): SliderElement
 		Size = UD2_N(1, 4, 1, 4),
 		Position = UD2_N(0.5, 0, 0.5, 0),
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = COLORS.Accent,
+		BackgroundColor3 = T.Accent,
 		BackgroundTransparency = 0.5,
 		BorderSizePixel = 0,
 		ZIndex = 1,
@@ -988,11 +1374,11 @@ function SliderElement.new(section, config: SliderConfig): SliderElement
 	end
 
 	self._maid:Add(valueInput.Focused:Connect(function()
-		if stroke then Tween(stroke, 0.2, { Color = COLORS.Accent }) end
+		if stroke then Tween(stroke, 0.2, { Color = T.Accent }) end
 	end))
 
 	self._maid:Add(valueInput.FocusLost:Connect(function()
-		if stroke then Tween(stroke, 0.2, { Color = COLORS.Border }) end
+		if stroke then Tween(stroke, 0.2, { Color = T.Border }) end
 		local num = tonumber(valueInput.Text)
 		if num ~= num then
 			setNaN()
@@ -1010,8 +1396,13 @@ function SliderElement.new(section, config: SliderConfig): SliderElement
 		end
 	end))
 
+	local deferredTap = nil
 	self._maid:Add(trackHolder.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			if section.DockMode then
+				deferredTap = Vector2.new(input.Position.X, input.Position.Y)
+				return
+			end
 			dragging = true
 			local ratio = Clamp01((input.Position.X - trackHolder.AbsolutePosition.X) / trackHolder.AbsoluteSize.X)
 			updateSlider(ratio)
@@ -1020,6 +1411,10 @@ function SliderElement.new(section, config: SliderConfig): SliderElement
 
 	self._maid:Add(knob.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			if section.DockMode then
+				deferredTap = Vector2.new(input.Position.X, input.Position.Y)
+				return
+			end
 			dragging = true
 		end
 	end))
@@ -1034,6 +1429,13 @@ function SliderElement.new(section, config: SliderConfig): SliderElement
 	self._maid:Add(UserInputService.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = false
+			if deferredTap then
+				local moved = (Vector2.new(input.Position.X, input.Position.Y) - deferredTap).Magnitude
+				deferredTap = nil
+				if moved < DOCK_TAP_SLOP and not section:_IsDockSuppressed() then
+					updateSlider(Clamp01((input.Position.X - trackHolder.AbsolutePosition.X) / trackHolder.AbsoluteSize.X))
+				end
+			end
 		end
 	end))
 
@@ -1091,8 +1493,8 @@ function ToggleElement.new(section, config: ToggleConfig): ToggleElement
 		Size = UD2_N(1, -56, 1, 0),
 		BackgroundTransparency = 1,
 		Text = config.Text or "Toggle",
-		TextColor3 = COLORS.Text,
-		TextSize = 13,
+		TextColor3 = T.Text,
+		TextSize = Sz(13),
 		Font = Enum.Font.GothamMedium,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = frame,
@@ -1101,7 +1503,7 @@ function ToggleElement.new(section, config: ToggleConfig): ToggleElement
 	local toggleBg = Create("Frame", {
 		Size = UD2_N(0, 40, 0, 22),
 		Position = UD2_N(1, -47, 0.5, -11),
-		BackgroundColor3 = toggled and COLORS.ToggleOn or COLORS.ToggleOff,
+		BackgroundColor3 = toggled and T.ToggleOn or T.ToggleOff,
 		BorderSizePixel = 0,
 		Parent = frame,
 	})
@@ -1128,10 +1530,10 @@ function ToggleElement.new(section, config: ToggleConfig): ToggleElement
 	local function setState(val, noCallback)
 		toggled = not not val
 		if toggled then
-			Tween(toggleBg, 0.3, { BackgroundColor3 = COLORS.ToggleOn })
+			Tween(toggleBg, 0.3, { BackgroundColor3 = T.ToggleOn })
 			Tween(toggleCircle, 0.3, { Position = UD2_N(0, 21, 0.5, -8) })
 		else
-			Tween(toggleBg, 0.3, { BackgroundColor3 = COLORS.ToggleOff })
+			Tween(toggleBg, 0.3, { BackgroundColor3 = T.ToggleOff })
 			Tween(toggleCircle, 0.3, { Position = UD2_N(0, 3, 0.5, -8) })
 		end
 		if config.Callback and not noCallback then
@@ -1183,8 +1585,8 @@ function LabelElement.new(section, config: LabelConfig): LabelElement
 		Position = UD2_N(0, 8, 0, 0),
 		BackgroundTransparency = 1,
 		Text = config.Text or "Label",
-		TextColor3 = COLORS.TextDim,
-		TextSize = 13,
+		TextColor3 = T.TextDim,
+		TextSize = Sz(13),
 		Font = Enum.Font.GothamMedium,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = frame,
@@ -1232,7 +1634,7 @@ function DropdownElement.new(section, config: DropdownConfig): DropdownElement
 	local frame = Create("Frame", {
 		Name = "Dropdown",
 		Size = UD2_N(1, 0, 0, 36),
-		BackgroundColor3 = COLORS.Element,
+		BackgroundColor3 = T.Element,
 		BorderSizePixel = 0,
 		LayoutOrder = config.ListOrder or 0,
 		ClipsDescendants = false,
@@ -1252,8 +1654,8 @@ function DropdownElement.new(section, config: DropdownConfig): DropdownElement
 		Position = UD2_N(0, 12, 0, 0),
 		BackgroundTransparency = 1,
 		Text = config.Text or "Select...",
-		TextColor3 = COLORS.Text,
-		TextSize = 13,
+		TextColor3 = T.Text,
+		TextSize = Sz(13),
 		Font = Enum.Font.GothamMedium,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = mainBtn,
@@ -1264,8 +1666,8 @@ function DropdownElement.new(section, config: DropdownConfig): DropdownElement
 		Position = UD2_N(1, -30, 0.5, -10),
 		BackgroundTransparency = 1,
 		Text = "▼",
-		TextColor3 = COLORS.TextDim,
-		TextSize = 18,
+		TextColor3 = T.TextDim,
+		TextSize = Sz(18),
 		Font = Enum.Font.GothamBold,
 		Parent = mainBtn,
 	})
@@ -1274,7 +1676,7 @@ function DropdownElement.new(section, config: DropdownConfig): DropdownElement
 		Name = "DropFrame",
 		Size = UD2_N(1, 0, 0, 0),
 		Position = UD2_N(0, 0, 0, 38),
-		BackgroundColor3 = COLORS.DropdownBg,
+		BackgroundColor3 = T.DropdownBg,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		ZIndex = 10,
@@ -1282,7 +1684,7 @@ function DropdownElement.new(section, config: DropdownConfig): DropdownElement
 		Parent = frame,
 	})
 	AddCorner(dropFrame, 8)
-	local dropStroke = AddStroke(dropFrame, COLORS.Border, 1)
+	local dropStroke = AddStroke(dropFrame, T.Border, 1)
 	dropStroke.Transparency = 1
 
 	local searchBox
@@ -1290,13 +1692,13 @@ function DropdownElement.new(section, config: DropdownConfig): DropdownElement
 		local searchHolder = Create("Frame", {
 			Size = UD2_N(1, -8, 0, 30),
 			Position = UD2_N(0, 4, 0, 4),
-			BackgroundColor3 = COLORS.InputBg,
+			BackgroundColor3 = T.InputBg,
 			BorderSizePixel = 0,
 			ZIndex = 11,
 			Parent = dropFrame,
 		})
 		AddCorner(searchHolder, 6)
-		AddStroke(searchHolder, COLORS.Border, 1)
+		AddStroke(searchHolder, T.Border, 1)
 
 		searchBox = Create("TextBox", {
 			Size = UD2_N(1, -12, 1, 0),
@@ -1304,9 +1706,9 @@ function DropdownElement.new(section, config: DropdownConfig): DropdownElement
 			BackgroundTransparency = 1,
 			Text = "",
 			PlaceholderText = "Search...",
-			PlaceholderColor3 = COLORS.TextMuted,
-			TextColor3 = COLORS.Text,
-			TextSize = 12,
+			PlaceholderColor3 = T.TextMuted,
+			TextColor3 = T.Text,
+			TextSize = Sz(12),
 			Font = Enum.Font.GothamMedium,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			ClearTextOnFocus = false,
@@ -1321,7 +1723,7 @@ function DropdownElement.new(section, config: DropdownConfig): DropdownElement
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 4,
-		ScrollBarImageColor3 = COLORS.Accent,
+		ScrollBarImageColor3 = T.Accent,
 		CanvasSize = UD2_N(0, 0, 0, 0),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		ZIndex = 10,
@@ -1364,11 +1766,11 @@ function DropdownElement.new(section, config: DropdownConfig): DropdownElement
 		for _, opt in (options) do
 			local optBtn = Create("TextButton", {
 				Size = UD2_N(1, 0, 0, 30),
-				BackgroundColor3 = COLORS.DropdownBg,
+				BackgroundColor3 = T.DropdownBg,
 				BorderSizePixel = 0,
 				Text = opt,
-				TextColor3 = COLORS.Text,
-				TextSize = 13,
+				TextColor3 = T.Text,
+				TextSize = Sz(13),
 				Font = Enum.Font.GothamMedium,
 				AutoButtonColor = false,
 				ZIndex = 11,
@@ -1378,15 +1780,15 @@ function DropdownElement.new(section, config: DropdownConfig): DropdownElement
 			optionButtons[opt] = optBtn
 
 			optBtn.MouseEnter:Connect(function()
-				Tween(optBtn, 0.15, { BackgroundColor3 = COLORS.DropdownHover })
+				Tween(optBtn, 0.15, { BackgroundColor3 = T.DropdownHover })
 			end)
 			optBtn.MouseLeave:Connect(function()
-				Tween(optBtn, 0.15, { BackgroundColor3 = COLORS.DropdownBg })
+				Tween(optBtn, 0.15, { BackgroundColor3 = T.DropdownBg })
 			end)
 			optBtn.MouseButton1Click:Connect(function()
 				selected = opt
 				label.Text = opt
-				label.TextColor3 = COLORS.Accent
+				Paint(label, "TextColor3", T.Accent)
 				isOpen = false
 				if searchable then
 					searchBox.Text = ""
@@ -1467,12 +1869,12 @@ function DropdownElement.new(section, config: DropdownConfig): DropdownElement
 	self._setSelected = function(opt)
 		selected = opt
 		label.Text = opt
-		label.TextColor3 = COLORS.Accent
+		Paint(label, "TextColor3", T.Accent)
 	end
 	self._clearSelected = function()
 		selected = nil
 		label.Text = config.Text or "Select..."
-		label.TextColor3 = COLORS.Text
+		Paint(label, "TextColor3", T.Text)
 	end
 	self._rebuildList = rebuildList
 	self._configText = config.Text
@@ -1554,7 +1956,7 @@ function MultiSelectDropdownElement.new(section, config: MultiSelectDropdownConf
 	local frame = Create("Frame", {
 		Name = "MultiSelectDropdown",
 		Size = UD2_N(1, 0, 0, 36),
-		BackgroundColor3 = COLORS.Element,
+		BackgroundColor3 = T.Element,
 		BorderSizePixel = 0,
 		LayoutOrder = config.ListOrder or 0,
 		ClipsDescendants = false,
@@ -1574,8 +1976,8 @@ function MultiSelectDropdownElement.new(section, config: MultiSelectDropdownConf
 		Position = UD2_N(0, 12, 0, 0),
 		BackgroundTransparency = 1,
 		Text = config.Text or "Select...",
-		TextColor3 = COLORS.Text,
-		TextSize = 13,
+		TextColor3 = T.Text,
+		TextSize = Sz(13),
 		Font = Enum.Font.GothamMedium,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd,
@@ -1587,8 +1989,8 @@ function MultiSelectDropdownElement.new(section, config: MultiSelectDropdownConf
 		Position = UD2_N(1, -30, 0.5, -10),
 		BackgroundTransparency = 1,
 		Text = "▼",
-		TextColor3 = COLORS.TextDim,
-		TextSize = 18,
+		TextColor3 = T.TextDim,
+		TextSize = Sz(18),
 		Font = Enum.Font.GothamBold,
 		Parent = mainBtn,
 	})
@@ -1597,7 +1999,7 @@ function MultiSelectDropdownElement.new(section, config: MultiSelectDropdownConf
 		Name = "DropFrame",
 		Size = UD2_N(1, 0, 0, 0),
 		Position = UD2_N(0, 0, 0, 38),
-		BackgroundColor3 = COLORS.DropdownBg,
+		BackgroundColor3 = T.DropdownBg,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		ZIndex = 10,
@@ -1605,7 +2007,7 @@ function MultiSelectDropdownElement.new(section, config: MultiSelectDropdownConf
 		Parent = frame,
 	})
 	AddCorner(dropFrame, 8)
-	local dropStroke = AddStroke(dropFrame, COLORS.Border, 1)
+	local dropStroke = AddStroke(dropFrame, T.Border, 1)
 	dropStroke.Transparency = 1
 
 	local searchBox
@@ -1613,13 +2015,13 @@ function MultiSelectDropdownElement.new(section, config: MultiSelectDropdownConf
 		local searchHolder = Create("Frame", {
 			Size = UD2_N(1, -8, 0, 30),
 			Position = UD2_N(0, 4, 0, 4),
-			BackgroundColor3 = COLORS.InputBg,
+			BackgroundColor3 = T.InputBg,
 			BorderSizePixel = 0,
 			ZIndex = 11,
 			Parent = dropFrame,
 		})
 		AddCorner(searchHolder, 6)
-		AddStroke(searchHolder, COLORS.Border, 1)
+		AddStroke(searchHolder, T.Border, 1)
 
 		searchBox = Create("TextBox", {
 			Size = UD2_N(1, -12, 1, 0),
@@ -1627,9 +2029,9 @@ function MultiSelectDropdownElement.new(section, config: MultiSelectDropdownConf
 			BackgroundTransparency = 1,
 			Text = "",
 			PlaceholderText = "Search...",
-			PlaceholderColor3 = COLORS.TextMuted,
-			TextColor3 = COLORS.Text,
-			TextSize = 12,
+			PlaceholderColor3 = T.TextMuted,
+			TextColor3 = T.Text,
+			TextSize = Sz(12),
 			Font = Enum.Font.GothamMedium,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			ClearTextOnFocus = false,
@@ -1644,7 +2046,7 @@ function MultiSelectDropdownElement.new(section, config: MultiSelectDropdownConf
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 4,
-		ScrollBarImageColor3 = COLORS.Accent,
+		ScrollBarImageColor3 = T.Accent,
 		CanvasSize = UD2_N(0, 0, 0, 0),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		ZIndex = 10,
@@ -1667,10 +2069,10 @@ function MultiSelectDropdownElement.new(section, config: MultiSelectDropdownConf
 	local function updateLabel()
 		if #selected == 0 then
 			label.Text = config.Text or "Select..."
-			label.TextColor3 = COLORS.Text
+			Paint(label, "TextColor3", T.Text)
 		else
 			label.Text = table.concat(selected, ", ")
-			label.TextColor3 = COLORS.Accent
+			Paint(label, "TextColor3", T.Accent)
 		end
 	end
 
@@ -1708,7 +2110,7 @@ function MultiSelectDropdownElement.new(section, config: MultiSelectDropdownConf
 			local optRow = Create("Frame", {
 				Name = "OptionRow",
 				Size = UD2_N(1, 0, 0, 30),
-				BackgroundColor3 = COLORS.DropdownBg,
+				BackgroundColor3 = T.DropdownBg,
 				BorderSizePixel = 0,
 				ZIndex = 11,
 				Parent = dropList,
@@ -1718,7 +2120,7 @@ function MultiSelectDropdownElement.new(section, config: MultiSelectDropdownConf
 			local checkbox = Create("Frame", {
 				Size = UD2_N(0, 18, 0, 18),
 				Position = UD2_N(0, 8, 0.5, -9),
-				BackgroundColor3 = isSelected(opt) and COLORS.ToggleOn or COLORS.ToggleOff,
+				BackgroundColor3 = isSelected(opt) and T.ToggleOn or T.ToggleOff,
 				BorderSizePixel = 0,
 				ZIndex = 12,
 				Parent = optRow,
@@ -1731,7 +2133,7 @@ function MultiSelectDropdownElement.new(section, config: MultiSelectDropdownConf
 				BackgroundTransparency = 1,
 				Text = isSelected(opt) and "✓" or "",
 				TextColor3 = C3_FRGB(255, 255, 255),
-				TextSize = 14,
+				TextSize = Sz(14),
 				Font = Enum.Font.GothamBold,
 				ZIndex = 13,
 				Parent = checkbox,
@@ -1742,8 +2144,8 @@ function MultiSelectDropdownElement.new(section, config: MultiSelectDropdownConf
 				Position = UD2_N(0, 32, 0, 0),
 				BackgroundTransparency = 1,
 				Text = opt,
-				TextColor3 = COLORS.Text,
-				TextSize = 13,
+				TextColor3 = T.Text,
+				TextSize = Sz(13),
 				Font = Enum.Font.GothamMedium,
 				TextXAlignment = Enum.TextXAlignment.Left,
 				ZIndex = 12,
@@ -1762,10 +2164,10 @@ function MultiSelectDropdownElement.new(section, config: MultiSelectDropdownConf
 			})
 
 			optBtn.MouseEnter:Connect(function()
-				Tween(optRow, 0.15, { BackgroundColor3 = COLORS.DropdownHover })
+				Tween(optRow, 0.15, { BackgroundColor3 = T.DropdownHover })
 			end)
 			optBtn.MouseLeave:Connect(function()
-				Tween(optRow, 0.15, { BackgroundColor3 = COLORS.DropdownBg })
+				Tween(optRow, 0.15, { BackgroundColor3 = T.DropdownBg })
 			end)
 			optBtn.MouseButton1Click:Connect(function()
 				local alreadySelected = isSelected(opt)
@@ -1776,12 +2178,12 @@ function MultiSelectDropdownElement.new(section, config: MultiSelectDropdownConf
 							break
 						end
 					end
-					Tween(checkbox, 0.2, { BackgroundColor3 = COLORS.ToggleOff })
+					Tween(checkbox, 0.2, { BackgroundColor3 = T.ToggleOff })
 					checkmark.Text = ""
 				else
 					if #selected < maxSelected then
 						table.insert(selected, opt)
-						Tween(checkbox, 0.2, { BackgroundColor3 = COLORS.ToggleOn })
+						Tween(checkbox, 0.2, { BackgroundColor3 = T.ToggleOn })
 						checkmark.Text = "✓"
 					end
 				end
@@ -1996,7 +2398,7 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 	local frame = Create("Frame", {
 		Name = "OptionGrid",
 		Size = UD2_N(1, 0, 0, headerHeight),
-		BackgroundColor3 = COLORS.Element,
+		BackgroundColor3 = T.Element,
 		BorderSizePixel = 0,
 		LayoutOrder = config.ListOrder or 0,
 		ClipsDescendants = false,
@@ -2016,8 +2418,8 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 		Position = UD2_N(0, 12, 0, 0),
 		BackgroundTransparency = 1,
 		Text = config.Text or "Option Grid",
-		TextColor3 = COLORS.Text,
-		TextSize = 13,
+		TextColor3 = T.Text,
+		TextSize = Sz(13),
 		Font = Enum.Font.GothamMedium,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Center,
@@ -2029,13 +2431,13 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 		Size = UD2_N(0, previewWidth, 0, previewHeight),
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UD2_N(1, -8, 0.5, 0),
-		BackgroundColor3 = COLORS.Element,
+		BackgroundColor3 = T.Element,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		Parent = mainBtn,
 	})
 	AddCorner(previewCell, 6)
-	local previewStroke = AddStroke(previewCell, COLORS.Border, 1)
+	local previewStroke = AddStroke(previewCell, T.Border, 1)
 
 
 
@@ -2056,8 +2458,8 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 		AnchorPoint = Vector2.new(0.5, 1),
 		BackgroundTransparency = 1,
 		Text = "None",
-		TextColor3 = COLORS.TextMuted,
-		TextSize = 11,
+		TextColor3 = T.TextMuted,
+		TextSize = Sz(11),
 		Font = Enum.Font.GothamMedium,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextTruncate = Enum.TextTruncate.AtEnd,
@@ -2068,7 +2470,7 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 		Name = "DropFrame",
 		Size = UD2_N(1, 0, 0, 0),
 		Position = UD2_N(0, 0, 0, headerHeight + 2),
-		BackgroundColor3 = COLORS.DropdownBg,
+		BackgroundColor3 = T.DropdownBg,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		ZIndex = 10,
@@ -2076,7 +2478,7 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 		Parent = frame,
 	})
 	AddCorner(dropFrame, 8)
-	local dropStroke = AddStroke(dropFrame, COLORS.Border, 1)
+	local dropStroke = AddStroke(dropFrame, T.Border, 1)
 	dropStroke.Transparency = 1
 
 	local searchBox
@@ -2084,13 +2486,13 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 		local searchHolder = Create("Frame", {
 			Size = UD2_N(1, -8, 0, 30),
 			Position = UD2_N(0, 4, 0, 4),
-			BackgroundColor3 = COLORS.InputBg,
+			BackgroundColor3 = T.InputBg,
 			BorderSizePixel = 0,
 			ZIndex = 11,
 			Parent = dropFrame,
 		})
 		AddCorner(searchHolder, 6)
-		AddStroke(searchHolder, COLORS.Border, 1)
+		AddStroke(searchHolder, T.Border, 1)
 
 		searchBox = Create("TextBox", {
 			Size = UD2_N(1, -12, 1, 0),
@@ -2098,9 +2500,9 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 			BackgroundTransparency = 1,
 			Text = "",
 			PlaceholderText = "Search...",
-			PlaceholderColor3 = COLORS.TextMuted,
-			TextColor3 = COLORS.Text,
-			TextSize = 12,
+			PlaceholderColor3 = T.TextMuted,
+			TextColor3 = T.Text,
+			TextSize = Sz(12),
 			Font = Enum.Font.GothamMedium,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			ClearTextOnFocus = false,
@@ -2117,7 +2519,7 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 		ScrollBarThickness = 4,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
 		VerticalScrollBarInset = Enum.ScrollBarInset.None,
-		ScrollBarImageColor3 = COLORS.Accent,
+		ScrollBarImageColor3 = T.Accent,
 		CanvasSize = UD2_N(0, 0, 0, 0),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		ZIndex = 10,
@@ -2143,7 +2545,7 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 	local resizeOpenGrid
 
 	local function updateCellSize()
-		local width = gridScroll.AbsoluteSize.X
+		local width = gridScroll.AbsoluteSize.X / section.Window.UIScaleValue
 		if width == lastGridWidth then return end
 		lastGridWidth = width
 		if cellsInFillDirection then
@@ -2165,7 +2567,7 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 				visibleCount = visibleCount + 1
 			end
 		end
-		local width = math.max(0, gridScroll.AbsoluteSize.X - 8)
+		local width = math.max(0, gridScroll.AbsoluteSize.X / section.Window.UIScaleValue - 8)
 		local resolvedWidth = math.max(1, width * cellSize.X.Scale + cellSize.X.Offset)
 		local columns = cellsInFillDirection or math.max(1, math.floor((width + 6) / (resolvedWidth + 6)))
 		if maxCellsX and maxCellsX > 0 then
@@ -2193,7 +2595,7 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 	end
 
 	local function cellBaseColor(opt)
-		return opt.Color or COLORS.Element
+		return opt.Color or T.Element
 	end
 
 	local function refreshCellSelection(name)
@@ -2206,7 +2608,7 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 		local stroke = cell:FindFirstChildOfClass("UIStroke")
 		local nowSelected = isSelected(name)
 		if stroke then
-			Tween(stroke, 0.15, { Color = nowSelected and COLORS.Accent or COLORS.Border, Thickness = nowSelected and 2 or 1 })
+			Tween(stroke, 0.15, { Color = nowSelected and T.Accent or T.Border, Thickness = nowSelected and 2 or 1 })
 		end
 		Tween(cell, 0.15, { BackgroundColor3 = cellBaseColor(opt) })
 	end
@@ -2228,15 +2630,15 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 				previewLabel.Visible = opt.Icon == nil
 				previewIcon.Image = opt.Icon or ""
 				previewIcon.Visible = opt.Icon ~= nil
-				previewCell.BackgroundColor3 = opt.Color or COLORS.Element
+				Paint(previewCell, "BackgroundColor3", opt.Color or T.Element)
 				return
 			end
 		end
 		previewLabel.Text = "None"
 		previewLabel.Visible = true
-		previewLabel.TextColor3 = COLORS.TextMuted
+		Paint(previewLabel, "TextColor3", T.TextMuted)
 		previewIcon.Visible = false
-		previewCell.BackgroundColor3 = COLORS.Element
+		Paint(previewCell, "BackgroundColor3", T.Element)
 	end
 
 	local function filterOptions()
@@ -2290,7 +2692,7 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 				Parent = gridScroll,
 			})
 			AddCorner(cell, 5)
-			AddStroke(cell, isSelected(opt.Name) and COLORS.Accent or COLORS.Border, isSelected(opt.Name) and 2 or 1)
+			AddStroke(cell, isSelected(opt.Name) and T.Accent or T.Border, isSelected(opt.Name) and 2 or 1)
 
 			if opt.Icon then
 				Create("ImageLabel", {
@@ -2309,8 +2711,8 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 					AnchorPoint = Vector2.new(0.5, 0),
 					BackgroundTransparency = 1,
 					Text = opt.Name,
-					TextColor3 = COLORS.Text,
-					TextSize = 11,
+					TextColor3 = T.Text,
+					TextSize = Sz(11),
 					Font = Enum.Font.GothamMedium,
 					TextXAlignment = Enum.TextXAlignment.Center,
 					TextTruncate = Enum.TextTruncate.AtEnd,
@@ -2324,8 +2726,8 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 					AnchorPoint = Vector2.new(0.5, 0.5),
 					BackgroundTransparency = 1,
 					Text = opt.Name,
-					TextColor3 = COLORS.Text,
-					TextSize = 12,
+					TextColor3 = T.Text,
+					TextSize = Sz(12),
 					Font = Enum.Font.GothamMedium,
 					TextWrapped = true,
 					TextXAlignment = Enum.TextXAlignment.Center,
@@ -2346,7 +2748,7 @@ function OptionGridElement.new(section, config: OptionGridConfig): OptionGridEle
 
 			btn.MouseEnter:Connect(function()
 				if not isSelected(opt.Name) then
-					Tween(cell, 0.15, { BackgroundColor3 = COLORS.ElementHover })
+					Tween(cell, 0.15, { BackgroundColor3 = T.ElementHover })
 				end
 			end)
 			btn.MouseLeave:Connect(function()
@@ -2505,8 +2907,8 @@ function TextBoxElement.new(section, config: TextBoxConfig): TextBoxElement
 		Position = UD2_N(0, 0, 0, 0),
 		BackgroundTransparency = 1,
 		Text = config.Text or "Input",
-		TextColor3 = COLORS.Text,
-		TextSize = 13,
+		TextColor3 = T.Text,
+		TextSize = Sz(13),
 		Font = Enum.Font.GothamMedium,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.None,
@@ -2518,13 +2920,13 @@ function TextBoxElement.new(section, config: TextBoxConfig): TextBoxElement
 		AnchorPoint = Vector2.new(1, 0),
 		Size = UD2_N(0.55, 0, 0, 26),
 		Position = UD2_N(1, 7, 0.5, -13),
-		BackgroundColor3 = COLORS.InputBg,
+		BackgroundColor3 = T.InputBg,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		Parent = frame,
 	})
 	AddCorner(inputHolder, 6)
-	AddStroke(inputHolder, COLORS.Border, 1)
+	AddStroke(inputHolder, T.Border, 1)
 
 	local textBox = Create("TextBox", {
 		Size = UD2_N(1, -12, 1, 0),
@@ -2532,9 +2934,9 @@ function TextBoxElement.new(section, config: TextBoxConfig): TextBoxElement
 		BackgroundTransparency = 1,
 		Text = "",
 		PlaceholderText = config.PlaceHolder or "Type here...",
-		PlaceholderColor3 = COLORS.TextMuted,
-		TextColor3 = COLORS.Text,
-		TextSize = 13,
+		PlaceholderColor3 = T.TextMuted,
+		TextColor3 = T.Text,
+		TextSize = Sz(13),
 		Font = Enum.Font.GothamMedium,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ClearTextOnFocus = false,
@@ -2602,11 +3004,11 @@ function TextBoxElement.new(section, config: TextBoxConfig): TextBoxElement
 	end)
 
 	self._maid:Add(textBox.Focused:Connect(function()
-		if stroke then Tween(stroke, 0.2, { Color = COLORS.Accent }) end
+		if stroke then Tween(stroke, 0.2, { Color = T.Accent }) end
 	end))
 
 	self._maid:Add(textBox.FocusLost:Connect(function()
-		if stroke then Tween(stroke, 0.2, { Color = COLORS.Border }) end
+		if stroke then Tween(stroke, 0.2, { Color = T.Border }) end
 		if config.Callback then
 			config.Callback(textBox.Text)
 		end
@@ -2660,8 +3062,8 @@ function KeyInputElement.new(section, config: KeyInputConfig): KeyInputElement
 		Size = UD2_N(1, -96, 1, 0),
 		BackgroundTransparency = 1,
 		Text = config.Text or "Keybind",
-		TextColor3 = COLORS.Text,
-		TextSize = 13,
+		TextColor3 = T.Text,
+		TextSize = Sz(13),
 		Font = Enum.Font.GothamMedium,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = frame,
@@ -2676,19 +3078,19 @@ function KeyInputElement.new(section, config: KeyInputConfig): KeyInputElement
 		Size = UD2_N(0, MeasureKeyWidth(self._currentKey and self._currentKey.Name or "None"), 0, 24),
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UD2_N(1, -(rightMargin + clearBtnWidth), 0.5, 0),
-		BackgroundColor3 = COLORS.InputBg,
+		BackgroundColor3 = T.InputBg,
 		BorderSizePixel = 0,
 		Parent = frame,
 	})
 	AddCorner(keyBtnHolder, 6)
-	local keyBtnStroke = AddStroke(keyBtnHolder, COLORS.Border, 1)
+	local keyBtnStroke = AddStroke(keyBtnHolder, T.Border, 1)
 
 	local keyBtn = Create("TextButton", {
 		Size = UD2_N(1, 0, 1, 0),
 		BackgroundTransparency = 1,
 		Text = self._currentKey and self._currentKey.Name or "None",
-		TextColor3 = self._currentKey and COLORS.Accent or COLORS.TextMuted,
-		TextSize = 12,
+		TextColor3 = self._currentKey and T.Accent or T.TextMuted,
+		TextSize = Sz(12),
 		Font = Enum.Font.GothamBold,
 		AutoButtonColor = false,
 		Parent = keyBtnHolder,
@@ -2703,23 +3105,23 @@ function KeyInputElement.new(section, config: KeyInputConfig): KeyInputElement
 
 	local function setKeyDisplay(key)
 		keyBtn.Text = key and key.Name or "None"
-		keyBtn.TextColor3 = key and COLORS.Accent or COLORS.TextMuted
+		Paint(keyBtn, "TextColor3", key and T.Accent or T.TextMuted)
 		updateKeyWidth(key)
 	end
 
 	local function stopListening()
 		listening = false
 		setKeyDisplay(self._currentKey)
-		Tween(keyBtnHolder, 0.2, { BackgroundColor3 = COLORS.InputBg })
-		Tween(keyBtnStroke, 0.2, { Color = COLORS.Border })
+		Tween(keyBtnHolder, 0.2, { BackgroundColor3 = T.InputBg })
+		Tween(keyBtnStroke, 0.2, { Color = T.Border })
 	end
 
 	local function startListening()
 		listening = true
 		keyBtn.Text = "..."
-		keyBtn.TextColor3 = COLORS.Text
-		Tween(keyBtnHolder, 0.2, { BackgroundColor3 = COLORS.ElementHover })
-		Tween(keyBtnStroke, 0.2, { Color = COLORS.Accent })
+		Paint(keyBtn, "TextColor3", T.Text)
+		Tween(keyBtnHolder, 0.2, { BackgroundColor3 = T.ElementHover })
+		Tween(keyBtnStroke, 0.2, { Color = T.Accent })
 	end
 
 	self._maid:Add(keyBtn.MouseButton1Click:Connect(function()
@@ -2772,17 +3174,17 @@ function KeyInputElement.new(section, config: KeyInputConfig): KeyInputElement
 			Position = UD2_N(1, -rightMargin, 0.5, 0),
 			BackgroundTransparency = 1,
 			Text = "×",
-			TextColor3 = COLORS.TextMuted,
-			TextSize = 16,
+			TextColor3 = T.TextMuted,
+			TextSize = Sz(16),
 			Font = Enum.Font.GothamBold,
 			Parent = frame,
 		})
 
 		self._maid:Add(clearBtn.MouseEnter:Connect(function()
-			clearBtn.TextColor3 = COLORS.Text
+			Paint(clearBtn, "TextColor3", T.Text)
 		end))
 		self._maid:Add(clearBtn.MouseLeave:Connect(function()
-			clearBtn.TextColor3 = COLORS.TextMuted
+			Paint(clearBtn, "TextColor3", T.TextMuted)
 		end))
 		self._maid:Add(clearBtn.MouseButton1Click:Connect(function()
 			self._currentKey = nil
@@ -2856,7 +3258,7 @@ function ColorPickerElement.new(section, config: ColorPickerConfig): ColorPicker
 	local frame = Create("Frame", {
 		Name = "ColorPicker",
 		Size = UD2_N(1, 0, 0, 36),
-		BackgroundColor3 = COLORS.Element,
+		BackgroundColor3 = T.Element,
 		BorderSizePixel = 0,
 		LayoutOrder = config.ListOrder or 0,
 		ClipsDescendants = false,
@@ -2876,8 +3278,8 @@ function ColorPickerElement.new(section, config: ColorPickerConfig): ColorPicker
 		Position = UD2_N(0, 12, 0, 0),
 		BackgroundTransparency = 1,
 		Text = config.Text or "Color",
-		TextColor3 = COLORS.Text,
-		TextSize = 13,
+		TextColor3 = T.Text,
+		TextSize = Sz(13),
 		Font = Enum.Font.GothamMedium,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = mainRow,
@@ -2891,13 +3293,13 @@ function ColorPickerElement.new(section, config: ColorPickerConfig): ColorPicker
 		Parent = mainRow,
 	})
 	AddCorner(preview, 6)
-	AddStroke(preview, COLORS.Border, 1)
+	AddStroke(preview, T.Border, 1)
 
 	local pickerPanel = Create("Frame", {
 		Name = "PickerPanel",
 		Size = UD2_N(0, 0, 0, 0),
 		Position = UD2_N(0, 0, 0, 0),
-		BackgroundColor3 = COLORS.DropdownBg,
+		BackgroundColor3 = T.DropdownBg,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		ZIndex = 1001,
@@ -2905,7 +3307,8 @@ function ColorPickerElement.new(section, config: ColorPickerConfig): ColorPicker
 		Parent = section.Window.ScreenGui,
 	})
 	AddCorner(pickerPanel, 10)
-	local pickerStroke = AddStroke(pickerPanel, COLORS.Border, 1)
+	local pickerScale = Create("UIScale", { Scale = section.Window.UIScaleValue, Parent = pickerPanel })
+	local pickerStroke = AddStroke(pickerPanel, T.Border, 1)
 	pickerStroke.Transparency = 1
 
 	local pickerContent = Create("Frame", {
@@ -2934,7 +3337,7 @@ function ColorPickerElement.new(section, config: ColorPickerConfig): ColorPicker
 		Parent = svBox,
 	})
 	AddCorner(satOverlay, 6)
-	AddStroke(satOverlay, COLORS.Border, 1)
+	AddStroke(satOverlay, T.Border, 1)
 
 	Create("UIGradient", {
 		Color = ColorSequence.new(C3_FRGB(255, 255, 255), C3_FRGB(255, 255, 255)),
@@ -3059,8 +3462,8 @@ function ColorPickerElement.new(section, config: ColorPickerConfig): ColorPicker
 			Size = UD2_N(0, 42, 1, 0),
 			BackgroundTransparency = 1,
 			Text = labelText,
-			TextColor3 = COLORS.TextDim,
-			TextSize = 11,
+			TextColor3 = T.TextDim,
+			TextSize = Sz(11),
 			Font = Enum.Font.GothamBold,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			ZIndex = 1003,
@@ -3083,7 +3486,7 @@ function ColorPickerElement.new(section, config: ColorPickerConfig): ColorPicker
 			local holder = Create("Frame", {
 				Size = UD2_N(w, i < count and -spacing or 0, 1, 0),
 				Position = UD2_N((i - 1) * w, 0, 0, 0),
-				BackgroundColor3 = COLORS.InputBg,
+				BackgroundColor3 = T.InputBg,
 				BorderSizePixel = 0,
 				ZIndex = 1003,
 				Parent = fieldsHolder,
@@ -3094,12 +3497,12 @@ function ColorPickerElement.new(section, config: ColorPickerConfig): ColorPicker
 				Position = UD2_N(0.5, 0, 0, 0),
 				AnchorPoint = Vector2.new(0.5, 0),
 				BackgroundTransparency = 0,
-				BackgroundColor3 = Color3.fromRGB(25, 25, 38),
+				BackgroundColor3 = T.InputBg,
 				Text = field.Default or "",
 				PlaceholderText = field.Placeholder or "",
-				PlaceholderColor3 = COLORS.TextMuted,
-				TextColor3 = COLORS.Text,
-				TextSize = 11,
+				PlaceholderColor3 = T.TextMuted,
+				TextColor3 = T.Text,
+				TextSize = Sz(11),
 				Font = Enum.Font.GothamMedium,
 				ClearTextOnFocus = true,
 				ZIndex = 1004,
@@ -3108,7 +3511,7 @@ function ColorPickerElement.new(section, config: ColorPickerConfig): ColorPicker
 			Create("UICorner", { CornerRadius = UDim.new(0, 4), Parent = tb })
 			Create("UIStroke", {
 				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-				Color = Color3.fromRGB(50, 50, 70),
+				Color = T.Border,
 				Parent = tb,
 			})
 			boxes[field.Name] = tb
@@ -3145,8 +3548,8 @@ function ColorPickerElement.new(section, config: ColorPickerConfig): ColorPicker
 		Size = UD2_N(1, 0, 0, 16),
 		BackgroundTransparency = 1,
 		Text = "Presets",
-		TextColor3 = COLORS.TextDim,
-		TextSize = 11,
+		TextColor3 = T.TextDim,
+		TextSize = Sz(11),
 		Font = Enum.Font.GothamBold,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 1003,
@@ -3295,7 +3698,8 @@ function ColorPickerElement.new(section, config: ColorPickerConfig): ColorPicker
 
 	local function calculatePickerPosition()
 		local screenSize = section.Window.ScreenGui.AbsoluteSize
-		local pickerSize = Vector2.new(280, 330)
+		pickerScale.Scale = section.Window.UIScaleValue
+		local pickerSize = Vector2.new(280, 330) * section.Window.UIScaleValue
 		local btnPos = mainRow.AbsolutePosition
 		local btnSize = mainRow.AbsoluteSize
 		local preferredX = btnPos.X + (btnSize.X / 2) - (pickerSize.X / 2)
@@ -3436,6 +3840,1054 @@ function ColorPickerElement:Destroy()
 	end
 end
 
+local function ToProgressNumber(value, fallback)
+	local number = tonumber(value)
+	if number == nil or number ~= number or number == math.huge or number == -math.huge then
+		return fallback
+	end
+	return number
+end
+
+local function BuildProgressCore(parent, config)
+	local core = {}
+	local max = ToProgressNumber(config.Max, 100)
+	if max <= 0 then
+		max = 100
+	end
+	local value = math.clamp(ToProgressNumber(config.Value, 0), 0, max)
+	local corner = config.Corner or 5
+
+	local track = Create("Frame", {
+		Name = "ProgressTrack",
+		Size = config.Size,
+		Position = config.Position,
+		AnchorPoint = config.AnchorPoint or Vector2.new(0, 0),
+		BackgroundColor3 = T.SliderTrack,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Parent = parent,
+	})
+	AddCorner(track, corner)
+	local fill = Create("Frame", {
+		Name = "ProgressFill",
+		Size = UD2_N(value / max, 0, 1, 0),
+		BackgroundColor3 = T.SliderFill,
+		BorderSizePixel = 0,
+		Parent = track,
+	})
+	AddCorner(fill, corner)
+
+	local activeTween = nil
+	local function render(instant)
+		if activeTween then
+			activeTween:Cancel()
+			activeTween = nil
+		end
+		local size = UD2_N(value / max, 0, 1, 0)
+		if instant then
+			fill.Size = size
+		else
+			activeTween = Tween(fill, 0.35, { Size = size })
+		end
+	end
+
+	core.Track = track
+	core.Fill = fill
+	function core.GetValue()
+		return value
+	end
+	function core.GetMax()
+		return max
+	end
+	function core.GetRatio()
+		return value / max
+	end
+	function core.SetValue(newValue, instant)
+		local number = ToProgressNumber(newValue, nil)
+		if number == nil then
+			return false
+		end
+		number = math.clamp(number, 0, max)
+		local changed = number ~= value
+		value = number
+		render(instant)
+		return changed
+	end
+	function core.SetMax(newMax)
+		local number = ToProgressNumber(newMax, nil)
+		if number == nil or number <= 0 then
+			return false
+		end
+		max = number
+		value = math.clamp(value, 0, max)
+		render(false)
+		return true
+	end
+	function core.Destroy()
+		if activeTween then
+			activeTween:Cancel()
+			activeTween = nil
+		end
+		if track.Parent then
+			track:Destroy()
+		end
+	end
+	return core
+end
+
+local function FormatProgressText(core, showPercentage, format, valueText)
+	if valueText ~= nil then
+		return tostring(valueText)
+	end
+	if format then
+		local ok, result = pcall(format, core.GetValue(), core.GetMax())
+		return ok and tostring(result) or ""
+	end
+	if showPercentage then
+		return string.format("%d%%", math.floor(core.GetRatio() * 100 + 0.5))
+	end
+	return ""
+end
+
+function CheckboxElement.new(section, config: CheckboxConfig): CheckboxElement
+	config = config or {}
+	local self = setmetatable({}, CheckboxElement)
+	self._maid = Maid.new()
+
+	local checked = not not config.Default
+	local frame = section:_CreateElementFrame(config, 36, "Checkbox")
+
+	local box = Create("Frame", {
+		Name = "Box",
+		Size = UD2_N(0, 20, 0, 20),
+		Position = UD2_N(0, 10, 0.5, -10),
+		BackgroundColor3 = checked and T.Accent or T.InputBg,
+		BorderSizePixel = 0,
+		Parent = frame,
+	})
+	AddCorner(box, 5)
+	local boxStroke = AddStroke(box, checked and T.Accent or T.Border, 2)
+
+	local shortBar = Create("Frame", {
+		Name = "CheckShort",
+		Size = checked and UD2_N(0, 2, 0, 6) or UD2_N(0, 2, 0, 0),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UD2_N(0, 7, 0, 12),
+		Rotation = -45,
+		BackgroundColor3 = C3_FRGB(255, 255, 255),
+		BackgroundTransparency = checked and 0 or 1,
+		BorderSizePixel = 0,
+		Parent = box,
+	})
+	AddCorner(shortBar, 1)
+	local longBar = Create("Frame", {
+		Name = "CheckLong",
+		Size = checked and UD2_N(0, 2, 0, 11) or UD2_N(0, 2, 0, 0),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UD2_N(0, 12, 0, 10),
+		Rotation = 43,
+		BackgroundColor3 = C3_FRGB(255, 255, 255),
+		BackgroundTransparency = checked and 0 or 1,
+		BorderSizePixel = 0,
+		Parent = box,
+	})
+	AddCorner(longBar, 1)
+
+	local label = Create("TextLabel", {
+		Size = UD2_N(1, -48, 1, 0),
+		Position = UD2_N(0, 40, 0, 0),
+		BackgroundTransparency = 1,
+		Text = config.Text or "Checkbox",
+		TextColor3 = T.Text,
+		TextSize = Sz(13),
+		Font = Enum.Font.GothamMedium,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Parent = frame,
+	})
+
+	local btn = Create("TextButton", {
+		Size = UD2_N(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		Parent = frame,
+	})
+
+	local function setState(value, noCallback)
+		local newValue = not not value
+		local changed = newValue ~= checked
+		checked = newValue
+		if checked then
+			Tween(box, 0.2, { BackgroundColor3 = T.Accent })
+			Tween(boxStroke, 0.2, { Color = T.Accent })
+			Tween(shortBar, 0.2, { Size = UD2_N(0, 2, 0, 6), BackgroundTransparency = 0 }, Enum.EasingStyle.Back)
+			Tween(longBar, 0.25, { Size = UD2_N(0, 2, 0, 11), BackgroundTransparency = 0 }, Enum.EasingStyle.Back)
+		else
+			Tween(box, 0.2, { BackgroundColor3 = T.InputBg })
+			Tween(boxStroke, 0.2, { Color = T.Border })
+			Tween(shortBar, 0.15, { Size = UD2_N(0, 2, 0, 0), BackgroundTransparency = 1 })
+			Tween(longBar, 0.15, { Size = UD2_N(0, 2, 0, 0), BackgroundTransparency = 1 })
+		end
+		if changed and config.Callback and not noCallback then
+			config.Callback(checked)
+		end
+	end
+
+	self._maid:Add(btn.MouseEnter:Connect(function()
+		Tween(frame, 0.15, { BackgroundColor3 = T.ElementHover })
+	end))
+	self._maid:Add(btn.MouseLeave:Connect(function()
+		Tween(frame, 0.15, { BackgroundColor3 = T.Element })
+	end))
+	self._maid:Add(btn.MouseButton1Click:Connect(function()
+		if section:_IsDockSuppressed() then
+			return
+		end
+		setState(not checked)
+	end))
+
+	self.Frame = frame
+	self.Label = label
+	self.Box = box
+	self._setState = setState
+	self._getChecked = function()
+		return checked
+	end
+	return self
+end
+
+function CheckboxElement:SetVisible(visible: boolean)
+	self.Frame.Visible = visible
+end
+
+function CheckboxElement:SetText(text: string)
+	self.Label.Text = tostring(text)
+end
+
+function CheckboxElement:SetValue(value: boolean)
+	self._setState(value)
+end
+
+function CheckboxElement:GetValue(): boolean
+	return self._getChecked()
+end
+
+function CheckboxElement:Destroy()
+	self._maid:Destroy()
+	if self.Frame and self.Frame.Parent then
+		self.Frame:Destroy()
+	end
+end
+
+function TextAreaElement.new(section, config: TextAreaConfig): TextAreaElement
+	config = config or {}
+	local self = setmetatable({}, TextAreaElement)
+	self._maid = Maid.new()
+
+	local TEXT_SIZE = 13
+	local FONT = Enum.Font.GothamMedium
+	local areaHeight = math.max(ToProgressNumber(config.Height, 96), 48)
+	local limit = ToProgressNumber(config.CharacterLimit, nil)
+	if limit ~= nil then
+		limit = math.floor(limit)
+		if limit < 1 then
+			limit = nil
+		end
+	end
+
+	local frame = section:_CreateElementFrame(config, areaHeight + 40, "TextArea")
+
+	Create("TextLabel", {
+		Name = "TitleLabel",
+		Size = UD2_N(1, -84, 0, 20),
+		Position = UD2_N(0, 12, 0, 8),
+		BackgroundTransparency = 1,
+		Text = config.Text or "Text Area",
+		TextColor3 = T.Text,
+		TextSize = Sz(13),
+		Font = Enum.Font.GothamMedium,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Parent = frame,
+	})
+
+	local counterLabel = Create("TextLabel", {
+		Name = "Counter",
+		Size = UD2_N(0, 76, 0, 20),
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UD2_N(1, -12, 0, 8),
+		BackgroundTransparency = 1,
+		Text = "",
+		TextColor3 = T.TextDim,
+		TextSize = Sz(11),
+		Font = Enum.Font.GothamMedium,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Visible = limit ~= nil,
+		Parent = frame,
+	})
+
+	local inputHolder = Create("Frame", {
+		Name = "InputHolder",
+		Size = UD2_N(1, -24, 0, areaHeight),
+		Position = UD2_N(0, 12, 0, 30),
+		BackgroundColor3 = T.InputBg,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Parent = frame,
+	})
+	AddCorner(inputHolder, 6)
+	local stroke = AddStroke(inputHolder, T.Border, 1)
+
+	local scroll = Create("ScrollingFrame", {
+		Name = "TextScroll",
+		Size = UD2_N(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 3,
+		ScrollBarImageColor3 = T.Accent,
+		CanvasSize = UD2_N(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		Parent = inputHolder,
+	})
+	AddPadding(scroll, 6)
+
+	local textBox = Create("TextBox", {
+		Name = "TextBox",
+		Size = UD2_N(1, -6, 0, areaHeight - 12),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		Text = "",
+		PlaceholderText = config.PlaceHolder or config.Placeholder or "Type here...",
+		PlaceholderColor3 = T.TextMuted,
+		TextColor3 = T.Text,
+		TextSize = Sz(TEXT_SIZE),
+		Font = FONT,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextWrapped = true,
+		MultiLine = true,
+		ClearTextOnFocus = false,
+		Parent = scroll,
+	})
+
+	local function textLength(text)
+		return utf8.len(text) or #text
+	end
+
+	local function clampText(text)
+		if limit and textLength(text) > limit then
+			local cut = utf8.offset(text, limit + 1)
+			if cut then
+				return text:sub(1, cut - 1)
+			end
+			return text:sub(1, limit)
+		end
+		return text
+	end
+
+	local function updateCounter()
+		if limit then
+			counterLabel.Text = textLength(textBox.Text) .. "/" .. limit
+		end
+	end
+
+	local function followCaret()
+		local cursor = textBox.CursorPosition
+		if cursor == nil or cursor < 1 then
+			return
+		end
+		local width = textBox.AbsoluteSize.X
+		if width <= 0 then
+			return
+		end
+		local textSize = textBox.TextSize
+		local lineHeight = textSize + 4
+		local ok, bounds = pcall(function()
+			return TextService:GetTextSize(textBox.Text:sub(1, cursor - 1), textSize, FONT, Vector2.new(width, 100000))
+		end)
+		if not ok then
+			return
+		end
+		local caretBottom = math.max(bounds.Y, lineHeight) + 6
+		local viewHeight = scroll.AbsoluteWindowSize.Y
+		local top = scroll.CanvasPosition.Y
+		if caretBottom > top + viewHeight then
+			scroll.CanvasPosition = Vector2.new(0, caretBottom - viewHeight + 4)
+		elseif caretBottom - lineHeight < top then
+			scroll.CanvasPosition = Vector2.new(0, math.max(0, caretBottom - lineHeight - 4))
+		end
+	end
+
+	local lastText = ""
+	local internal = false
+	local function handleChange()
+		if internal then
+			return
+		end
+		local text = textBox.Text
+		local clamped = clampText(text)
+		if clamped ~= text then
+			internal = true
+			textBox.Text = clamped
+			internal = false
+			textBox.CursorPosition = #clamped + 1
+		end
+		updateCounter()
+		if clamped ~= lastText then
+			lastText = clamped
+			if config.Callback then
+				config.Callback(clamped)
+			end
+		end
+		task.defer(followCaret)
+	end
+
+	self._maid:Add(textBox:GetPropertyChangedSignal("Text"):Connect(handleChange))
+	self._maid:Add(textBox:GetPropertyChangedSignal("CursorPosition"):Connect(function()
+		task.defer(followCaret)
+	end))
+	self._maid:Add(textBox.Focused:Connect(function()
+		Tween(stroke, 0.2, { Color = T.Accent })
+	end))
+	self._maid:Add(textBox.FocusLost:Connect(function()
+		Tween(stroke, 0.2, { Color = T.Border })
+	end))
+
+	local initial = clampText(tostring(config.Default or ""))
+	internal = true
+	textBox.Text = initial
+	internal = false
+	lastText = initial
+	updateCounter()
+
+	self.Frame = frame
+	self.TextBox = textBox
+	self._setLimit = function(newLimit)
+		local number = ToProgressNumber(newLimit, nil)
+		if number ~= nil then
+			number = math.floor(number)
+		end
+		if number ~= nil and number < 1 then
+			number = nil
+		end
+		limit = number
+		counterLabel.Visible = limit ~= nil
+		handleChange()
+		updateCounter()
+	end
+	self._getLimit = function()
+		return limit
+	end
+	self._clamp = clampText
+	return self
+end
+
+function TextAreaElement:SetVisible(visible: boolean)
+	self.Frame.Visible = visible
+end
+
+function TextAreaElement:SetText(text: string)
+	self.TextBox.Text = self._clamp(tostring(text or ""))
+end
+
+function TextAreaElement:GetText(): string
+	return self.TextBox.Text
+end
+
+function TextAreaElement:SetCharacterLimit(limit: number?)
+	self._setLimit(limit)
+end
+
+function TextAreaElement:GetCharacterLimit(): number?
+	return self._getLimit()
+end
+
+function TextAreaElement:Destroy()
+	self._maid:Destroy()
+	if self.Frame and self.Frame.Parent then
+		self.Frame:Destroy()
+	end
+end
+
+function DividerElement.new(section, config: DividerConfig): DividerElement
+	config = config or {}
+	local self = setmetatable({}, DividerElement)
+	self._maid = Maid.new()
+
+	local thickness = math.max(ToProgressNumber(config.Thickness, 1), 1)
+	local spacing = math.max(ToProgressNumber(config.Spacing, 4), 0)
+	local transparency = math.clamp(ToProgressNumber(config.Transparency, 0), 0, 1)
+
+	local frame = Create("Frame", {
+		Name = "Divider",
+		Size = UD2_N(1, 0, 0, thickness + spacing * 2),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		LayoutOrder = config.ListOrder or 0,
+		Parent = section.ContentHolder,
+	})
+	local line = Create("Frame", {
+		Name = "Line",
+		Size = UD2_N(1, 0, 0, thickness),
+		Position = UD2_N(0, 0, 0, spacing),
+		BackgroundColor3 = config.Color or T.Border,
+		BackgroundTransparency = transparency,
+		BorderSizePixel = 0,
+		Parent = frame,
+	})
+
+	local function resize()
+		frame.Size = UD2_N(1, 0, 0, thickness + spacing * 2)
+		line.Size = UD2_N(1, 0, 0, thickness)
+		line.Position = UD2_N(0, 0, 0, spacing)
+	end
+
+	self.Frame = frame
+	self.Line = line
+	self._setThickness = function(value)
+		thickness = math.max(ToProgressNumber(value, thickness), 1)
+		resize()
+	end
+	self._setSpacing = function(value)
+		spacing = math.max(ToProgressNumber(value, spacing), 0)
+		resize()
+	end
+	return self
+end
+
+function DividerElement:SetVisible(visible: boolean)
+	self.Frame.Visible = visible
+end
+
+function DividerElement:SetThickness(thickness: number)
+	self._setThickness(thickness)
+end
+
+function DividerElement:SetSpacing(spacing: number)
+	self._setSpacing(spacing)
+end
+
+function DividerElement:SetTransparency(transparency: number)
+	self.Line.BackgroundTransparency = math.clamp(ToProgressNumber(transparency, 0), 0, 1)
+end
+
+function DividerElement:Destroy()
+	self._maid:Destroy()
+	if self.Frame and self.Frame.Parent then
+		self.Frame:Destroy()
+	end
+end
+
+function ProgressBarElement.new(section, config: ProgressBarConfig): ProgressBarElement
+	config = config or {}
+	local self = setmetatable({}, ProgressBarElement)
+	self._maid = Maid.new()
+
+	local showPercentage = config.ShowPercentage ~= false
+	local format = type(config.Format) == "function" and config.Format or nil
+	local valueText = config.ValueText
+	local hasHeader = (config.Text ~= nil and config.Text ~= "") or showPercentage or format ~= nil or valueText ~= nil
+
+	local frame = section:_CreateElementFrame(config, hasHeader and 46 or 26, "ProgressBar")
+
+	local label = Create("TextLabel", {
+		Name = "TitleLabel",
+		Size = UD2_N(1, -84, 0, 20),
+		Position = UD2_N(0, 12, 0, 6),
+		BackgroundTransparency = 1,
+		Text = config.Text or "",
+		TextColor3 = T.Text,
+		TextSize = Sz(13),
+		Font = Enum.Font.GothamMedium,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Visible = hasHeader,
+		Parent = frame,
+	})
+	local valueLabel = Create("TextLabel", {
+		Name = "ValueLabel",
+		Size = UD2_N(0, 76, 0, 20),
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UD2_N(1, -12, 0, 6),
+		BackgroundTransparency = 1,
+		Text = "",
+		TextColor3 = T.Accent,
+		TextSize = Sz(12),
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Visible = hasHeader,
+		Parent = frame,
+	})
+
+	local initial = config.Default
+	if initial == nil then
+		initial = config.Value
+	end
+	local core = BuildProgressCore(frame, {
+		Max = config.Max,
+		Value = initial,
+		Size = UD2_N(1, -24, 0, 10),
+		Position = UD2_N(0, 12, 0, hasHeader and 28 or 8),
+		Corner = 5,
+	})
+
+	local function refresh()
+		valueLabel.Text = FormatProgressText(core, showPercentage, format, valueText)
+	end
+	refresh()
+
+	local function ensureHeader()
+		if hasHeader then
+			return
+		end
+		hasHeader = true
+		frame.Size = UD2_N(1, 0, 0, 46)
+		core.Track.Position = UD2_N(0, 12, 0, 28)
+		label.Visible = true
+		valueLabel.Visible = true
+	end
+
+	self.Frame = frame
+	self.Label = label
+	self.ValueLabel = valueLabel
+	self.Fill = core.Fill
+	self._core = core
+	self._refresh = refresh
+	self._ensureHeader = ensureHeader
+	self._config = config
+	self._setValueText = function(text)
+		valueText = text
+		if text ~= nil then
+			ensureHeader()
+		end
+		refresh()
+	end
+	return self
+end
+
+function ProgressBarElement:SetVisible(visible: boolean)
+	self.Frame.Visible = visible
+end
+
+function ProgressBarElement:SetValue(value: number)
+	local core = self._core
+	local changed = core.SetValue(value)
+	self._refresh()
+	if changed and self._config.Callback then
+		self._config.Callback(core.GetValue())
+	end
+end
+
+function ProgressBarElement:GetValue(): number
+	return self._core.GetValue()
+end
+
+function ProgressBarElement:SetMax(max: number)
+	if self._core.SetMax(max) then
+		self._refresh()
+	end
+end
+
+function ProgressBarElement:GetMax(): number
+	return self._core.GetMax()
+end
+
+function ProgressBarElement:GetPercent(): number
+	return self._core.GetRatio() * 100
+end
+
+function ProgressBarElement:SetText(text: string)
+	self._ensureHeader()
+	self.Label.Text = tostring(text)
+end
+
+function ProgressBarElement:SetValueText(text: string?)
+	self._setValueText(text)
+end
+
+function ProgressBarElement:Destroy()
+	self._maid:Destroy()
+	self._core.Destroy()
+	if self.Frame and self.Frame.Parent then
+		self.Frame:Destroy()
+	end
+end
+
+local GlobalProgressState = { Gui = nil, Container = nil, Bars = {} }
+local GLOBAL_PROGRESS_HEIGHT = 54
+
+local function EnsureProgressContainer()
+	local state = GlobalProgressState
+	if state.Gui and state.Gui.Parent and state.Container and state.Container.Parent then
+		return state.Container
+	end
+	state.Gui = Create("ScreenGui", {
+		Name = uuid(),
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = 10,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		Parent = playerGui,
+	})
+	local container = Create("Frame", {
+		Name = "ProgressContainer",
+		Size = UD2_N(0.6, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UD2_N(0.5, 0, 1, -20),
+		BackgroundTransparency = 1,
+		ZIndex = 2500,
+		Parent = state.Gui,
+	})
+	Create("UISizeConstraint", {
+		MinSize = Vector2.new(260, 0),
+		MaxSize = Vector2.new(560, math.huge),
+		Parent = container,
+	})
+	local layout = AddListLayout(container, 8, Enum.FillDirection.Vertical, Enum.SortOrder.LayoutOrder)
+	layout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	state.Container = container
+	return container
+end
+
+local GlobalProgressOrder = 0
+
+function GlobalProgressBar.new(config: GlobalProgressBarConfig)
+	config = config or {}
+	local self = setmetatable({}, GlobalProgressBar)
+	self.State = "Active"
+	self._finishToken = 0
+	self._autoRemove = config.AutoRemove ~= false
+	self._linger = math.max(ToProgressNumber(config.LingerTime, 0.6), 0)
+	self._onComplete = config.OnComplete
+	self._onCancel = config.OnCancel
+	self._showPercentage = config.ShowPercentage ~= false
+	self._format = type(config.Format) == "function" and config.Format or nil
+
+	local container = EnsureProgressContainer()
+	GlobalProgressOrder += 1
+
+	local holder = Create("Frame", {
+		Name = "ProgressHolder",
+		Size = UD2_N(1, 0, 0, GLOBAL_PROGRESS_HEIGHT),
+		BackgroundTransparency = 1,
+		LayoutOrder = GlobalProgressOrder,
+		Parent = container,
+	})
+	local card = Create("CanvasGroup", {
+		Name = "ProgressCard",
+		Size = UD2_N(1, 0, 1, 0),
+		Position = UD2_N(0, 0, 0, 18),
+		BackgroundColor3 = T.Background,
+		BorderSizePixel = 0,
+		GroupTransparency = 1,
+		Parent = holder,
+	})
+	AddCorner(card, 10)
+	AddStroke(card, T.Border, 1)
+
+	local label = Create("TextLabel", {
+		Name = "TextLabel",
+		Size = UD2_N(1, -88, 0, 20),
+		Position = UD2_N(0, 14, 0, 8),
+		BackgroundTransparency = 1,
+		Text = config.Text or "Loading...",
+		TextColor3 = T.Text,
+		TextSize = Sz(13),
+		Font = Enum.Font.GothamMedium,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Parent = card,
+	})
+	local valueLabel = Create("TextLabel", {
+		Name = "ValueLabel",
+		Size = UD2_N(0, 76, 0, 20),
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UD2_N(1, -14, 0, 8),
+		BackgroundTransparency = 1,
+		Text = "",
+		TextColor3 = T.Accent,
+		TextSize = Sz(12),
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Parent = card,
+	})
+	local initial = config.Default
+	if initial == nil then
+		initial = config.Value
+	end
+	local core = BuildProgressCore(card, {
+		Max = config.Max,
+		Value = initial,
+		Size = UD2_N(1, -28, 0, 10),
+		Position = UD2_N(0, 14, 1, -22),
+		Corner = 5,
+	})
+
+	self.Holder = holder
+	self.Card = card
+	self.Label = label
+	self.ValueLabel = valueLabel
+	self._core = core
+
+	GlobalProgressState.Bars[self] = true
+
+	self:_Refresh()
+	Tween(card, 0.35, { GroupTransparency = 0, Position = UD2_N(0, 0, 0, 0) }, Enum.EasingStyle.Quint)
+	self:_CheckComplete()
+	return self
+end
+
+function GlobalProgressBar:_Refresh()
+	self.ValueLabel.Text = FormatProgressText(self._core, self._showPercentage, self._format, nil)
+end
+
+function GlobalProgressBar:_Unregister()
+	GlobalProgressState.Bars[self] = nil
+end
+
+function GlobalProgressBar:_CheckComplete()
+	if self.State == "Finishing" and self._core.GetValue() < self._core.GetMax() then
+		self.State = "Active"
+		self._finishToken += 1
+		return
+	end
+	if self.State ~= "Active" or self._core.GetValue() < self._core.GetMax() then
+		return
+	end
+	if not self._autoRemove then
+		return
+	end
+	self.State = "Finishing"
+	self._finishToken += 1
+	local token = self._finishToken
+	if self._onComplete then
+		task.spawn(self._onComplete)
+	end
+	task.delay(0.35 + self._linger, function()
+		if self.State == "Finishing" and self._finishToken == token then
+			self:_Dismiss()
+		end
+	end)
+end
+
+function GlobalProgressBar:_Dismiss()
+	if self.State == "Removing" or self.State == "Destroyed" then
+		return
+	end
+	self.State = "Removing"
+	self:_Unregister()
+	local holder = self.Holder
+	local card = self.Card
+	if not holder.Parent then
+		return
+	end
+	Tween(card, 0.3, { GroupTransparency = 1, Position = UD2_N(0, 0, 0, 18) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+	task.delay(0.2, function()
+		if self.State == "Removing" and holder.Parent then
+			Tween(holder, 0.2, { Size = UD2_N(1, 0, 0, 0) })
+		end
+	end)
+	task.delay(0.45, function()
+		if self.State == "Removing" then
+			self:Destroy()
+		end
+	end)
+end
+
+function GlobalProgressBar:SetText(text: string)
+	if self.State == "Destroyed" then
+		return
+	end
+	self.Label.Text = tostring(text)
+end
+
+function GlobalProgressBar:GetText(): string
+	return self.Label.Text
+end
+
+function GlobalProgressBar:SetValue(value: number)
+	if self.State == "Destroyed" or self.State == "Removing" then
+		return
+	end
+	self._core.SetValue(value)
+	self:_Refresh()
+	self:_CheckComplete()
+end
+
+function GlobalProgressBar:GetValue(): number
+	return self._core.GetValue()
+end
+
+function GlobalProgressBar:SetMax(max: number)
+	if self.State == "Destroyed" or self.State == "Removing" then
+		return
+	end
+	if self._core.SetMax(max) then
+		self:_Refresh()
+		self:_CheckComplete()
+	end
+end
+
+function GlobalProgressBar:GetMax(): number
+	return self._core.GetMax()
+end
+
+function GlobalProgressBar:GetPercent(): number
+	return self._core.GetRatio() * 100
+end
+
+function GlobalProgressBar:IsActive(): boolean
+	return self.State == "Active" or self.State == "Finishing"
+end
+
+function GlobalProgressBar:Remove()
+	if self.State == "Active" or self.State == "Finishing" then
+		self:_Dismiss()
+	end
+end
+
+function GlobalProgressBar:Cancel()
+	if self.State == "Active" or self.State == "Finishing" then
+		if self._onCancel then
+			task.spawn(self._onCancel)
+		end
+		self:_Dismiss()
+	end
+end
+
+function GlobalProgressBar:Destroy()
+	if self.State == "Destroyed" then
+		return
+	end
+	self.State = "Destroyed"
+	self:_Unregister()
+	self._core.Destroy()
+	if self.Holder and self.Holder.Parent then
+		self.Holder:Destroy()
+	end
+end
+
+local GRIPPER_HOLD_TIME = 1
+local GRIPPER_HIT_WIDTH = 64
+local GRIPPER_HIT_HEIGHT = 36
+local GRIPPER_BAR_WIDTH = 26
+local GRIPPER_BAR_HEIGHT = 3
+
+local function CreateGripper(parent, maid, config)
+	config = config or {}
+	local zIndex = config.ZIndex or 3
+	local hit = Create("TextButton", {
+		Name = config.Name or "Gripper",
+		Size = config.Size or UD2_N(0, GRIPPER_HIT_WIDTH, 0, GRIPPER_HIT_HEIGHT),
+		AnchorPoint = config.AnchorPoint or Vector2.new(0.5, 0),
+		Position = config.Position,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = zIndex,
+		Visible = config.Visible ~= false,
+		Parent = parent,
+	})
+	-- Compact horizontal bar grip, matching the original section grip bar.
+	-- Touch viewports get a wider bar so it stays easy to see and grab on mobile.
+	local touch = IsTouchViewport(workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize)
+	local barWidth
+	if touch then
+		barWidth = config.MobileBarWidth or 40
+	else
+		barWidth = config.DesktopBarWidth or GRIPPER_BAR_WIDTH
+	end
+	local barHeight = touch and math.max(GRIPPER_BAR_HEIGHT + 1, 4) or GRIPPER_BAR_HEIGHT
+	local visual = Create("Frame", {
+		Name = "GripVisual",
+		Size = UD2_N(0, barWidth, 0, barHeight),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UD2_N(0.5, 0, 0, config.BarOffsetY or 5),
+		BackgroundColor3 = T.TextMuted,
+		BackgroundTransparency = 0,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		ZIndex = zIndex + 1,
+		Parent = hit,
+	})
+	AddCorner(visual, 2)
+	local progress = Create("Frame", {
+		Name = "HoldProgress",
+		Size = UD2_N(0, 0, 1, 0),
+		BackgroundColor3 = T.Accent,
+		BackgroundTransparency = 0,
+		BorderSizePixel = 0,
+		ZIndex = zIndex + 2,
+		Parent = visual,
+	})
+	AddCorner(progress, 2)
+
+	local active = false
+	local holding = false
+	local hovered = false
+	local function refresh()
+		local lit = active or (hovered and not holding)
+		Tween(visual, 0.15, { BackgroundColor3 = lit and T.Accent or T.TextMuted })
+	end
+	refresh()
+
+	local progressTween = nil
+	local function StartHold(duration)
+		holding = true
+		refresh()
+		if progressTween then
+			progressTween:Cancel()
+		end
+		progress.Size = UD2_N(0, 0, 1, 0)
+		progressTween = TweenService:Create(
+			progress,
+			TweenInfo.new(duration or GRIPPER_HOLD_TIME, Enum.EasingStyle.Linear),
+			{ Size = UD2_N(1, 0, 1, 0) }
+		)
+		progressTween:Play()
+		return progressTween
+	end
+	local function StopHold()
+		if progressTween then
+			progressTween:Cancel()
+			progressTween = nil
+		end
+		holding = false
+		Tween(progress, 0.15, { Size = UD2_N(0, 0, 1, 0) })
+		refresh()
+	end
+	local function SetActive(value)
+		active = not not value
+		refresh()
+	end
+
+	if maid then
+		maid:Add(hit.MouseEnter:Connect(function()
+			hovered = true
+			refresh()
+		end))
+		maid:Add(hit.MouseLeave:Connect(function()
+			hovered = false
+			refresh()
+		end))
+	end
+
+	return {
+		Hit = hit,
+		Visual = visual,
+		Progress = progress,
+		StartHold = StartHold,
+		StopHold = StopHold,
+		SetActive = SetActive,
+		Refresh = refresh,
+	}
+end
+
 function Section.new(tab, config: SectionConfig, parent: Frame?): SectionObject
 	config = config or {}
 	local self = setmetatable({}, Section)
@@ -3446,24 +4898,34 @@ function Section.new(tab, config: SectionConfig, parent: Frame?): SectionObject
 	self.Visible = true
 	self.Elements = {}
 	self._popout = nil
+	self.DockMode = false
+	if config.Undockable ~= nil then
+		self.Undockable = not not config.Undockable
+	else
+		self.Undockable = self.Window.Undockable
+	end
+	self.Column = nil
+	self._home = nil
+	self._docking = false
+	self._dockSuppressUntil = 0
 	SectionOrder += 1
 
 	self.Frame = Create("Frame", {
 		Name = "Section_" .. self.Title,
 		LayoutOrder = SectionOrder,
 		Size = UD2_N(1, 0, 0, 36),
-		BackgroundColor3 = COLORS.Section,
+		BackgroundColor3 = T.Section,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		Parent = parent or tab.ScrollFrame,
 	})
 	AddCorner(self.Frame, 10)
-	AddStroke(self.Frame, COLORS.Border, 1)
+	self.Stroke = AddStroke(self.Frame, T.Border, 1)
 
 	self.Header = Create("TextButton", {
 		Name = "Header",
 		Size = UD2_N(1, 0, 0, 36),
-		BackgroundColor3 = COLORS.SectionHeader,
+		BackgroundColor3 = T.SectionHeader,
 		BorderSizePixel = 0,
 		Text = "",
 		AutoButtonColor = false,
@@ -3472,12 +4934,12 @@ function Section.new(tab, config: SectionConfig, parent: Frame?): SectionObject
 	AddCorner(self.Header, 10)
 
 	self.HeaderLabel = Create("TextLabel", {
-		Size = UD2_N(1, -68, 1, 0),
+		Size = UD2_N(1, -84, 1, 0),
 		Position = UD2_N(0, 12, 0, 0),
 		BackgroundTransparency = 1,
 		Text = self.Title,
-		TextColor3 = COLORS.Text,
-		TextSize = 14,
+		TextColor3 = T.Text,
+		TextSize = Sz(14),
 		Font = Enum.Font.GothamBold,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = self.Header,
@@ -3488,50 +4950,74 @@ function Section.new(tab, config: SectionConfig, parent: Frame?): SectionObject
 		Position = UD2_N(1, -30, 0.5, -10),
 		BackgroundTransparency = 1,
 		Text = "▼",
-		TextColor3 = COLORS.TextDim,
-		TextSize = 18,
+		TextColor3 = T.TextDim,
+		TextSize = Sz(18),
 		Font = Enum.Font.GothamBold,
 		Parent = self.Header,
 	})
 
-	self.PopoutButton = Create("TextButton", {
-		Name = "PopoutButton",
-		Size = UD2_N(0, 15, 0, 15),
-		Position = UD2_N(1, -51, 0.5, -7),
-		BackgroundTransparency = 1,
-		Text = "",
-		AutoButtonColor = false,
-		Parent = self.Header,
+	local gripper = CreateGripper(self.Frame, self._maid, {
+		Name = "Gripper",
+		Size = UD2_N(0, GRIPPER_HIT_WIDTH, 0, GRIPPER_HIT_HEIGHT),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UD2_N(0.5, 0, 0, 0),
+		BarOffsetY = 5,
+		ZIndex = 4,
+		Visible = self.Undockable,
 	})
-	local popoutBack = Create("Frame", {
-		Size = UD2_N(0, 6, 0, 6),
-		Position = UD2_N(0, 6, 0, 3),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Parent = self.PopoutButton,
-	})
-	AddCorner(popoutBack, 1)
-	local popoutBackStroke = AddStroke(popoutBack, COLORS.TextDim, 1)
-	local popoutFront = Create("Frame", {
-		Size = UD2_N(0, 6, 0, 6),
-		Position = UD2_N(0, 3, 0, 6),
-		BackgroundColor3 = COLORS.SectionHeader,
-		BorderSizePixel = 0,
-		ZIndex = 2,
-		Parent = self.PopoutButton,
-	})
-	AddCorner(popoutFront, 1)
-	local popoutFrontStroke = AddStroke(popoutFront, COLORS.TextDim, 1)
-	self._maid:Add(self.PopoutButton.MouseEnter:Connect(function()
-		popoutBackStroke.Color = COLORS.Accent
-		popoutFrontStroke.Color = COLORS.Accent
+	self.Gripper = gripper.Hit
+	self._gripper = gripper
+	self._holdInput = nil
+	self._holdOrigin = nil
+
+	local function cancelGripperHold()
+		if self._holdInput then
+			self._holdInput = nil
+			self._holdOrigin = nil
+			gripper.StopHold()
+		end
+	end
+
+	self._maid:Add(self.Gripper.InputBegan:Connect(function(input)
+		if self:_IsDockSuppressed() or not self.Undockable or self._popout then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.Touch then
+			if self._holdInput then
+				return
+			end
+			self._holdInput = input
+			self._holdOrigin = Vector2.new(input.Position.X, input.Position.Y)
+			gripper.StartHold(GRIPPER_HOLD_TIME)
+			PlayHaptic("Grab")
+			task.delay(GRIPPER_HOLD_TIME, function()
+				if self._holdInput ~= input or not self.Undockable or self._popout or not self.Frame.Parent then
+					return
+				end
+				self._holdInput = nil
+				self._holdOrigin = nil
+				gripper.StopHold()
+				PlayHaptic("Undock")
+				if not self.Window:_StartHeldDrag(self, input) then
+					self:Popout()
+				end
+			end)
+		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+			self.Window:_DockPress(self, input, "Gripper")
+		end
 	end))
-	self._maid:Add(self.PopoutButton.MouseLeave:Connect(function()
-		popoutBackStroke.Color = COLORS.TextDim
-		popoutFrontStroke.Color = COLORS.TextDim
+	self._maid:Add(UserInputService.InputChanged:Connect(function(input)
+		if self._holdInput and input == self._holdInput then
+			local moved = (Vector2.new(input.Position.X, input.Position.Y) - self._holdOrigin).Magnitude
+			if moved > DOCK_TAP_SLOP then
+				cancelGripperHold()
+			end
+		end
 	end))
-	self._maid:Add(self.PopoutButton.MouseButton1Click:Connect(function()
-		self:Popout()
+	self._maid:Add(UserInputService.InputEnded:Connect(function(input)
+		if self._holdInput and input == self._holdInput then
+			cancelGripperHold()
+		end
 	end))
 
 	self.ContentHolder = Create("Frame", {
@@ -3555,7 +5041,7 @@ function Section.new(tab, config: SectionConfig, parent: Frame?): SectionObject
 	local function setCollapsed(collapsed, instant)
 		self.Collapsed = collapsed
 		task.defer(function()
-			local contentHeight = self.ContentHolder.AbsoluteSize.Y
+			local contentHeight = self.ContentHolder.AbsoluteSize.Y / self.Window.UIScaleValue
 			local targetHeight = 36 + (collapsed and 0 or contentHeight)
 			if activeTween then
 				activeTween:Cancel()
@@ -3576,8 +5062,8 @@ function Section.new(tab, config: SectionConfig, parent: Frame?): SectionObject
 	end
 
 	self._maid:Add(self.ContentHolder:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		if not self.Collapsed then
-			self.Frame.Size = UD2_N(1, 0, 0, 36 + self.ContentHolder.AbsoluteSize.Y)
+		if not self.Collapsed and not self._popout then
+			self.Frame.Size = UD2_N(1, 0, 0, 36 + self.ContentHolder.AbsoluteSize.Y / self.Window.UIScaleValue)
 		end
 	end))
 
@@ -3585,6 +5071,9 @@ function Section.new(tab, config: SectionConfig, parent: Frame?): SectionObject
 	setCollapsed(self.Collapsed, true)
 
 	self._maid:Add(self.Header.MouseButton1Click:Connect(function()
+		if self:_IsDockSuppressed() then
+			return
+		end
 		setCollapsed(not self.Collapsed, false)
 	end))
 
@@ -3601,8 +5090,13 @@ function Section:SetVisible(visible: boolean)
 end
 
 function Section:Popout(config: PopoutConfig?)
-	if not self.Frame or not self.Frame.Parent then
+	if not self.Frame or not self.Frame.Parent or not self.Undockable then
 		return
+	end
+	if self._holdInput then
+		self._holdInput = nil
+		self._holdOrigin = nil
+		self._gripper.StopHold()
 	end
 	local existing = self._popout
 	if existing then
@@ -3616,10 +5110,61 @@ function Section:Popout(config: PopoutConfig?)
 end
 
 function Section:Dock()
+	if self._popout then
+		self.Window:_DockHome(self)
+	end
+end
+
+function Section:_IsDockSuppressed(): boolean
+	return os.clock() < self._dockSuppressUntil
+end
+
+function Section:_UpdateDockWidgets()
+	if self.Gripper then
+		self.Gripper.Visible = self.Undockable and not self._popout
+	end
+end
+
+function Section:SetUndockable(undockable: boolean)
+	undockable = not not undockable
+	if self.Undockable == undockable then
+		return
+	end
+	self.Undockable = undockable
+	if not undockable then
+		self:SetDockMode(false)
+		self.Window:_ForgetSection(self)
+		if self._popout then
+			self:Dock()
+		end
+	end
+	self:_UpdateDockWidgets()
+end
+
+function Section:GetUndockable(): boolean
+	return self.Undockable
+end
+
+function Section:_RefreshDock()
+	self:_UpdateDockWidgets()
+	Tween(self.Stroke, 0.15, { Color = T.Border, Thickness = 1 })
 	local popout = self._popout
 	if popout then
-		popout:Destroy(true)
+		popout:_RefreshDock()
 	end
+end
+
+function Section:SetDockMode(active: boolean)
+	-- Legacy API: docking mode was replaced by the gripper. Kept as a no-op.
+	self.DockMode = false
+end
+
+function Section:GetDockMode(): boolean
+	return false
+end
+
+function Section:ToggleDockMode()
+	-- Legacy API: no-op. Hold the gripper on touch or drag it with a mouse.
 end
 
 function Section:TogglePopout(config: PopoutConfig?)
@@ -3638,7 +5183,7 @@ function Section:_CreateElementFrame(config, height, ElementType)
 	local frame = Create("Frame", {
 		Name = ElementType or "Element",
 		Size = UD2_N(1, 0, 0, height or 36),
-		BackgroundColor3 = COLORS.Element,
+		BackgroundColor3 = T.Element,
 		BorderSizePixel = 0,
 		LayoutOrder = config and config.ListOrder or 0,
 		Parent = self.ContentHolder,
@@ -3717,7 +5262,37 @@ function Section:AddKeybind(config: KeyInputConfig): KeyInputElement
 	return element
 end
 
+function Section:AddCheckbox(config: CheckboxConfig): CheckboxElement
+	config = config or {}
+	local element = CheckboxElement.new(self, config)
+	table.insert(self.Elements, element)
+	return element
+end
+
+function Section:AddTextArea(config: TextAreaConfig): TextAreaElement
+	config = config or {}
+	local element = TextAreaElement.new(self, config)
+	table.insert(self.Elements, element)
+	return element
+end
+
+function Section:AddDivider(config: DividerConfig?): DividerElement
+	config = config or {}
+	local element = DividerElement.new(self, config)
+	table.insert(self.Elements, element)
+	return element
+end
+
+function Section:AddProgressBar(config: ProgressBarConfig): ProgressBarElement
+	config = config or {}
+	local element = ProgressBarElement.new(self, config)
+	table.insert(self.Elements, element)
+	return element
+end
+
 function Section:Destroy()
+	self.DockMode = false
+	self.Window:_ForgetSection(self)
 	for _, element in self.Elements do
 		if element.Destroy then
 			element:Destroy()
@@ -3734,20 +5309,23 @@ end
 
 local POPOUT_MIN_WIDTH = 150
 local POPOUT_MIN_HEIGHT = 84
-local POPOUT_TOP_INSET = 20
+local POPOUT_TOP_INSET = 36
 local POPOUT_BOTTOM_INSET = 20
 local POPOUT_SIDE_INSET = 12
-local POPOUT_CORNER = 14
+local POPOUT_CORNER = 10
 local POPOUT_DOUBLE_CLICK = 0.35
-local POPOUT_COMPACT_PADDING = 4
 
-local function GetViewportSize(window)
+local function GetScreenSize(window)
 	local size = window.ScreenGui.AbsoluteSize
 	if size.X <= 0 or size.Y <= 0 then
 		local camera = workspace.CurrentCamera
 		size = camera and camera.ViewportSize or Vector2.new(1280, 720)
 	end
 	return size
+end
+
+local function GetViewportSize(window)
+	return GetScreenSize(window) / window.UIScaleValue
 end
 
 local function ResolveVector2(value, basis)
@@ -3788,8 +5366,10 @@ function Popout.new(section, config)
 	end
 
 	local viewport = GetViewportSize(window)
-	local saved = PopoutMemory[section]
-	local docked = section.Frame.AbsoluteSize
+	window:_RecordHome(section)
+	local saved = (not config._Lift) and PopoutMemory[section] or nil
+	local scale = window.UIScaleValue
+	local docked = section.Frame.AbsoluteSize / scale
 	local width = docked.X > 0 and docked.X or 240
 	local height = nil
 	local autoHeight = true
@@ -3805,7 +5385,7 @@ function Popout.new(section, config)
 		autoHeight = false
 	end
 	if not height then
-		height = POPOUT_TOP_INSET + POPOUT_BOTTOM_INSET + math.max(self.Content.AbsoluteSize.Y, 36)
+		height = POPOUT_TOP_INSET + POPOUT_BOTTOM_INSET + math.max(self.Content.AbsoluteSize.Y / scale, 36)
 	end
 	self.AutoHeight = autoHeight
 
@@ -3816,7 +5396,7 @@ function Popout.new(section, config)
 	elseif saved then
 		x, y = saved.X, saved.Y
 	elseif section.Tab.Active and window.IsOpen then
-		local origin = section.Frame.AbsolutePosition - layer.Frame.AbsolutePosition
+		local origin = (section.Frame.AbsolutePosition - layer.Frame.AbsolutePosition) / scale
 		x, y = origin.X + 14, origin.Y + 14
 	else
 		x = (viewport.X - width) / 2 + #layer.Popouts * 24
@@ -3828,7 +5408,7 @@ function Popout.new(section, config)
 		Name = "Popout_" .. section.Title,
 		Size = UD2_N(0, width, 0, height),
 		Position = UD2_N(0, x, 0, y),
-		BackgroundColor3 = COLORS.Section,
+		BackgroundColor3 = T.Section,
 		BorderSizePixel = 0,
 		Active = true,
 		ZIndex = layer.TopZ,
@@ -3837,8 +5417,11 @@ function Popout.new(section, config)
 	})
 	maid:Add(frame)
 	AddCorner(frame, POPOUT_CORNER)
-	AddStroke(frame, COLORS.Border, 1)
+	self.Stroke = AddStroke(frame, T.Border, 1)
 	self.Frame = frame
+	self._resizeHits = {}
+	self._dragging = false
+	self._validDrop = false
 
 	self.Scroll = Create("ScrollingFrame", {
 		Name = "PopoutScroll",
@@ -3847,7 +5430,7 @@ function Popout.new(section, config)
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 3,
-		ScrollBarImageColor3 = COLORS.Accent,
+		ScrollBarImageColor3 = T.Accent,
 		CanvasSize = UD2_N(0, 0, 0, 0),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
@@ -3878,20 +5461,37 @@ function Popout.new(section, config)
 		end
 	end))
 
-	local dragLine = Create("Frame", {
-		Name = "DragIndicator",
-		Size = UD2_N(0, 32, 0, 3),
-		Position = UD2_N(0.5, -16, 0, 8),
-		BackgroundColor3 = COLORS.TextMuted,
-		BorderSizePixel = 0,
-		ZIndex = 2,
-		Parent = frame,
+	local dragGrip = CreateGripper(frame, maid, {
+		Name = "DragHit",
+		Size = UD2_N(0, GRIPPER_HIT_WIDTH, 0, POPOUT_TOP_INSET),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UD2_N(0.5, 0, 0, 0),
+		DesktopBarWidth = 32,
+		MobileBarWidth = 44,
+		BarOffsetY = 8,
+		ZIndex = 4,
 	})
-	AddCorner(dragLine, 2)
+	self._gripper = dragGrip
+	maid:Add(dragGrip.Hit.MouseEnter:Connect(function()
+		self._hover = "Drag"
+		self:_Paint()
+	end))
+	maid:Add(dragGrip.Hit.MouseLeave:Connect(function()
+		if self._hover == "Drag" then
+			self._hover = nil
+			self:_Paint()
+		end
+	end))
+	maid:Add(dragGrip.Hit.InputBegan:Connect(function(input)
+		if IsPrimaryInput(input) then
+			self:_OnPress("Drag", input)
+		end
+	end))
 
-	local arcAnchor = Create("Frame", {
+	local resizeAnchor = Create("Frame", {
 		Name = "ResizeIndicators",
 		Size = UD2_N(0, 0, 0, 0),
+		AnchorPoint = Vector2.new(1, 1),
 		Position = UD2_N(1, -POPOUT_CORNER, 1, -POPOUT_CORNER),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
@@ -3901,57 +5501,89 @@ function Popout.new(section, config)
 	local vBar = Create("Frame", {
 		Name = "ResizeWidthIndicator",
 		Size = UD2_N(0, 3, 0, 16),
-		Position = UD2_N(0, 8, 0, -19),
-		BackgroundColor3 = COLORS.TextMuted,
+		Position = UD2_N(0, 4, 0, -19),
+		BackgroundColor3 = T.TextMuted,
 		BorderSizePixel = 0,
 		ZIndex = 2,
-		Parent = arcAnchor,
+		Parent = resizeAnchor,
 	})
-	AddCorner(vBar, 2)
+	-- Outer end rounded, inner end (toward the corner arc) sharp.
+	Create("UICorner", {
+		TopLeftRadius = UDim.new(0, 2),
+		TopRightRadius = UDim.new(0, 2),
+		BottomLeftRadius = UDim.new(0, 0),
+		BottomRightRadius = UDim.new(0, 0),
+		Parent = vBar,
+	})
 	local hBar = Create("Frame", {
 		Name = "ResizeHeightIndicator",
 		Size = UD2_N(0, 16, 0, 3),
-		Position = UD2_N(0, -19, 0, 8),
-		BackgroundColor3 = COLORS.TextMuted,
+		Position = UD2_N(0, -19, 0, 4),
+		BackgroundColor3 = T.TextMuted,
 		BorderSizePixel = 0,
 		ZIndex = 2,
-		Parent = arcAnchor,
+		Parent = resizeAnchor,
 	})
-	AddCorner(hBar, 2)
-	local arcClip = Create("Frame", {
+	-- Outer end rounded, inner end (toward the corner arc) sharp.
+	Create("UICorner", {
+		TopLeftRadius = UDim.new(0, 2),
+		BottomLeftRadius = UDim.new(0, 2),
+		TopRightRadius = UDim.new(0, 0),
+		BottomRightRadius = UDim.new(0, 0),
+		Parent = hBar,
+	})
+	-- Original clipped quarter-circle arc, with sharp flat ends.
+	local cornerArc = Create("Frame", {
 		Name = "ResizeCornerIndicator",
-		Size = UD2_N(0, 11, 0, 11),
+		Size = UD2_N(0, 8, 0, 8),
+		Position = UD2_N(0, -1, 0, -1),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		ZIndex = 2,
-		Parent = arcAnchor,
+		Parent = resizeAnchor,
 	})
 	local arcCircle = Create("Frame", {
-		Size = UD2_N(0, 16, 0, 16),
-		Position = UD2_N(0, -8, 0, -8),
+		Name = "ResizeArc",
+		Size = UD2_N(0, 10, 0, 10),
+		Position = UD2_N(0, -5, 0, -5),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ZIndex = 2,
-		Parent = arcClip,
+		Parent = cornerArc,
 	})
-	AddCorner(arcCircle, 8)
-	local arcStroke = AddStroke(arcCircle, COLORS.TextMuted, 3)
+	AddCorner(arcCircle, 5)
+	local arcStroke = AddStroke(arcCircle, T.TextMuted, 3)
 
 	self._indicators = {
 		Drag = function(color)
-			dragLine.BackgroundColor3 = color
+			-- The gripper paints its own hover and active states with theme tokens.
 		end,
 		ResizeX = function(color)
-			vBar.BackgroundColor3 = color
+			Paint(vBar, "BackgroundColor3", color)
 		end,
 		ResizeY = function(color)
-			hBar.BackgroundColor3 = color
+			Paint(hBar, "BackgroundColor3", color)
 		end,
 		ResizeXY = function(color)
-			arcStroke.Color = color
+			Paint(arcStroke, "Color", color)
 		end,
 	}
+
+	Create("TextLabel", {
+		Name = "PopoutTitle",
+		Size = UD2_N(0.5, -28, 0, POPOUT_TOP_INSET),
+		Position = UD2_N(0, 12, 0, 0),
+		BackgroundTransparency = 1,
+		Text = section.Title,
+		TextColor3 = T.TextDim,
+		TextSize = Sz(11),
+		Font = Enum.Font.GothamMedium,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 2,
+		Parent = frame,
+	})
 
 	local function makeHit(name, kind, size, anchor, position)
 		local hit = Create("TextButton", {
@@ -3980,103 +5612,15 @@ function Popout.new(section, config)
 				self:_OnPress(kind, input)
 			end
 		end))
+		if kind ~= "Drag" then
+			table.insert(self._resizeHits, hit)
+		end
 		return hit
 	end
 
-	makeHit("DragHit", "Drag", UD2_N(0, 72, 0, 20), Vector2.new(0.5, 0), UD2_N(0.5, 0, 0, 0))
 	makeHit("ResizeWidthHit", "ResizeX", UD2_N(0, 12, 0, 36), Vector2.new(1, 1), UD2_N(1, 0, 1, -20))
 	makeHit("ResizeHeightHit", "ResizeY", UD2_N(0, 36, 0, 12), Vector2.new(1, 1), UD2_N(1, -20, 1, 0))
 	makeHit("ResizeCornerHit", "ResizeXY", UD2_N(0, 20, 0, 20), Vector2.new(1, 1), UD2_N(1, 0, 1, 0))
-
-	local dockButton = Create("TextButton", {
-		Name = "DockButton",
-		Size = UD2_N(0, 15, 0, 15),
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UD2_N(1, -POPOUT_SIDE_INSET - 2, 0, 3),
-		BackgroundTransparency = 1,
-		Text = "",
-		AutoButtonColor = false,
-		ZIndex = 5,
-		Parent = frame,
-	})
-	local dockBack = Create("Frame", {
-		Size = UD2_N(0, 6, 0, 6),
-		Position = UD2_N(0, 6, 0, 3),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		Parent = dockButton,
-	})
-	AddCorner(dockBack, 1)
-	local dockBackStroke = AddStroke(dockBack, COLORS.TextMuted, 1)
-	local dockFront = Create("Frame", {
-		Size = UD2_N(0, 6, 0, 6),
-		Position = UD2_N(0, 3, 0, 6),
-		BackgroundColor3 = COLORS.Section,
-		BorderSizePixel = 0,
-		ZIndex = 2,
-		Parent = dockButton,
-	})
-	AddCorner(dockFront, 1)
-	local dockFrontStroke = AddStroke(dockFront, COLORS.TextMuted, 1)
-	maid:Add(dockButton.MouseEnter:Connect(function()
-		dockBackStroke.Color = COLORS.Accent
-		dockFrontStroke.Color = COLORS.Accent
-	end))
-	maid:Add(dockButton.MouseLeave:Connect(function()
-		dockBackStroke.Color = COLORS.TextMuted
-		dockFrontStroke.Color = COLORS.TextMuted
-	end))
-	maid:Add(dockButton.MouseButton1Click:Connect(function()
-		section:Dock()
-	end))
-
-	local placeholder = Create("TextButton", {
-		Name = "PopoutPlaceholder_" .. section.Title,
-		Size = UD2_N(1, 0, 0, 30),
-		BackgroundColor3 = COLORS.Section,
-		BorderSizePixel = 0,
-		Text = "",
-		AutoButtonColor = false,
-		LayoutOrder = section.Frame.LayoutOrder,
-		Visible = section.Visible,
-		Parent = section.Frame.Parent,
-	})
-	maid:Add(placeholder)
-	AddCorner(placeholder, 10)
-	AddStroke(placeholder, COLORS.Border, 1)
-	Create("TextLabel", {
-		Size = UD2_N(1, -64, 1, 0),
-		Position = UD2_N(0, 12, 0, 0),
-		BackgroundTransparency = 1,
-		Text = section.Title .. " - popped out",
-		TextColor3 = COLORS.TextDim,
-		TextSize = 12,
-		Font = Enum.Font.GothamMedium,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		Parent = placeholder,
-	})
-	Create("TextLabel", {
-		Size = UD2_N(0, 40, 1, 0),
-		Position = UD2_N(1, -50, 0, 0),
-		BackgroundTransparency = 1,
-		Text = "Dock",
-		TextColor3 = COLORS.Accent,
-		TextSize = 12,
-		Font = Enum.Font.GothamBold,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		Parent = placeholder,
-	})
-	maid:Add(placeholder.MouseEnter:Connect(function()
-		Tween(placeholder, 0.15, { BackgroundColor3 = COLORS.SectionHeader })
-	end))
-	maid:Add(placeholder.MouseLeave:Connect(function()
-		Tween(placeholder, 0.15, { BackgroundColor3 = COLORS.Section })
-	end))
-	maid:Add(placeholder.MouseButton1Click:Connect(function()
-		section:Dock()
-	end))
-	self.Placeholder = placeholder
 
 	local content = self.Content
 	local padding = content:FindFirstChildOfClass("UIPadding")
@@ -4087,6 +5631,7 @@ function Popout.new(section, config)
 		Parent = content.Parent,
 		Position = content.Position,
 		Size = content.Size,
+		AutomaticSize = content.AutomaticSize,
 		Padding = padding and {
 			Top = padding.PaddingTop,
 			Bottom = padding.PaddingBottom,
@@ -4094,18 +5639,13 @@ function Popout.new(section, config)
 			Right = padding.PaddingRight,
 		},
 		ListPadding = list and list.Padding,
+		ListVerticalFlex = list and list.VerticalFlex or nil,
 	}
 	content.Parent = self.Scroll
 	content.Position = UD2_N(0, 0, 0, 0)
-	if padding then
-		local compact = UDim.new(0, POPOUT_COMPACT_PADDING)
-		padding.PaddingTop = compact
-		padding.PaddingBottom = compact
-		padding.PaddingLeft = compact
-		padding.PaddingRight = compact
-	end
+	content.AutomaticSize = Enum.AutomaticSize.None
 	if list then
-		list.Padding = UDim.new(list.Padding.Scale, math.min(list.Padding.Offset, POPOUT_COMPACT_PADDING))
+		list.VerticalFlex = Enum.UIFlexAlignment.None
 	end
 
 	section._popout = self
@@ -4113,12 +5653,86 @@ function Popout.new(section, config)
 	table.insert(layer.Popouts, self)
 	self:_Apply(x, y, width, height)
 	self:_Paint()
+	self:_RefreshDock()
+	section:_UpdateDockWidgets()
 
-	maid:Add(content:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		self:_FitHeight()
+	local function refreshContentLayout()
+		self:_UpdateContentLayout()
+	end
+	local function watchElement(child)
+		if child:IsA("GuiObject") then
+			maid:Add(child:GetPropertyChangedSignal("Size"):Connect(refreshContentLayout))
+			maid:Add(child:GetPropertyChangedSignal("Visible"):Connect(refreshContentLayout))
+			maid:Add(child:GetPropertyChangedSignal("LayoutOrder"):Connect(refreshContentLayout))
+		end
+	end
+	for _, child in ipairs(content:GetChildren()) do
+		watchElement(child)
+	end
+	maid:Add(content.ChildAdded:Connect(function(child)
+		watchElement(child)
+		refreshContentLayout()
 	end))
+	maid:Add(content.ChildRemoved:Connect(refreshContentLayout))
 
 	return self
+end
+
+function Popout:_MeasureNaturalHeight()
+	local content = self.Content
+	local padding = self._padding
+	local list = self._list
+	local total = 0
+	if padding then
+		total += padding.PaddingTop.Offset + padding.PaddingBottom.Offset
+	end
+	local gap = list and list.Padding.Offset or 0
+	local viewportHeight = math.max(self.H - POPOUT_TOP_INSET - POPOUT_BOTTOM_INSET, 0)
+	local count = 0
+	for _, child in ipairs(content:GetChildren()) do
+		if child:IsA("GuiObject") and child.Visible then
+			if count > 0 then
+				total += gap
+			end
+			local ySize = child.Size.Y
+			local height = ySize.Offset
+			if ySize.Scale ~= 0 then
+				height += ySize.Scale * viewportHeight
+			end
+			total += height
+			count += 1
+		end
+	end
+	return math.max(total, 0)
+end
+
+function Popout:_UpdateContentLayout()
+	if self._destroyed or self._animating or not self.Frame or not self.Content then
+		return
+	end
+	local viewport = GetViewportSize(self.Window)
+	local natural = self:_MeasureNaturalHeight()
+	self._naturalHeight = natural
+	if self.AutoHeight then
+		local desired = POPOUT_TOP_INSET + POPOUT_BOTTOM_INSET + natural
+		local available = math.max(viewport.Y - self.Y, POPOUT_MIN_HEIGHT)
+		local targetHeight = math.min(desired, available)
+		if math.abs(targetHeight - self.H) >= 0.5 then
+			self._updatingLayout = true
+			self:_Apply(self.X, self.Y, self.W, targetHeight)
+			self._updatingLayout = false
+		end
+	end
+	local viewportHeight = math.max(self.H - POPOUT_TOP_INSET - POPOUT_BOTTOM_INSET, 0)
+	local displayHeight = math.max(natural, viewportHeight)
+	self.Content.Size = UD2_N(1, 0, 0, displayHeight)
+	if self._list then
+		if displayHeight > natural + 0.5 then
+			self._list.VerticalFlex = Enum.UIFlexAlignment.SpaceBetween
+		else
+			self._list.VerticalFlex = Enum.UIFlexAlignment.None
+		end
+	end
 end
 
 function Popout:_Apply(x, y, w, h)
@@ -4130,20 +5744,13 @@ function Popout:_Apply(x, y, w, h)
 	self.X, self.Y, self.W, self.H = x, y, w, h
 	self.Frame.Position = UD2_N(0, x, 0, y)
 	self.Frame.Size = UD2_N(0, w, 0, h)
+	if not self._updatingLayout then
+		self:_UpdateContentLayout()
+	end
 end
 
 function Popout:_FitHeight()
-	if not self.AutoHeight or self._destroyed then
-		return
-	end
-	local contentHeight = self.Content.AbsoluteSize.Y
-	if contentHeight <= 0 then
-		return
-	end
-	local viewport = GetViewportSize(self.Window)
-	local desired = POPOUT_TOP_INSET + POPOUT_BOTTOM_INSET + contentHeight
-	local available = math.max(viewport.Y - self.Y, POPOUT_MIN_HEIGHT)
-	self:_Apply(self.X, self.Y, self.W, math.min(desired, available))
+	self:_UpdateContentLayout()
 end
 
 function Popout:_Remember()
@@ -4159,7 +5766,7 @@ end
 function Popout:_Paint()
 	local active = self._interaction and self._interaction.Kind or self._hover
 	for kind, paint in self._indicators do
-		paint(kind == active and COLORS.Accent or COLORS.TextMuted)
+		paint(kind == active and T.Accent or T.TextMuted)
 	end
 end
 
@@ -4174,7 +5781,31 @@ end
 
 function Popout:SetVisible(visible: boolean)
 	self.Frame.Visible = visible
-	self.Placeholder.Visible = visible
+end
+
+function Popout:_RefreshStroke()
+	local section = self.Section
+	local active = self._dragging
+	local color = T.Border
+	if self._dragging and self._validDrop then
+		color = C3_FRGB(70, 200, 120)
+	elseif active then
+		color = T.Accent
+	end
+	Tween(self.Stroke, 0.15, { Color = color, Thickness = active and 2 or 1 })
+end
+
+function Popout:_RefreshDock()
+	self:_RefreshStroke()
+end
+
+function Popout:SetDragging(dragging: boolean, validDrop: boolean?)
+	self._dragging = dragging
+	self._validDrop = dragging and validDrop == true
+	if self._gripper then
+		self._gripper.SetActive(dragging)
+	end
+	self:_RefreshStroke()
 end
 
 function Popout:Configure(config)
@@ -4201,10 +5832,13 @@ function Popout:_OnPress(kind, input)
 		local now = os.clock()
 		if now - self._lastClick <= POPOUT_DOUBLE_CLICK then
 			self._lastClick = 0
-			self.Section:Dock()
+			self.Window:_DockHome(self.Section, input.UserInputType == Enum.UserInputType.Touch)
 			return
 		end
 		self._lastClick = now
+		self:BringToFront()
+		self.Window:_DockPress(self.Section, input, "Handle")
+		return
 	end
 	self:BringToFront()
 	if kind == "ResizeY" or kind == "ResizeXY" then
@@ -4221,7 +5855,7 @@ function Popout:_OnPress(kind, input)
 		if inputType ~= Enum.UserInputType.MouseMovement and inputType ~= Enum.UserInputType.Touch then
 			return
 		end
-		local delta = Vector2.new(changed.Position.X, changed.Position.Y) - origin
+		local delta = (Vector2.new(changed.Position.X, changed.Position.Y) - origin) / self.Window.UIScaleValue
 		if delta.Magnitude > 4 then
 			interaction.Moved = true
 		end
@@ -4285,11 +5919,14 @@ function Popout:Destroy(restore: boolean?)
 		table.remove(popouts, index)
 	end
 
+	section._popout = nil
+
 	if restore then
 		local content = self.Content
 		local original = self._restore
 		content.Parent = original.Parent
 		content.Position = original.Position
+		content.AutomaticSize = original.AutomaticSize or Enum.AutomaticSize.None
 		content.Size = original.Size
 		if self._padding and original.Padding then
 			self._padding.PaddingTop = original.Padding.Top
@@ -4297,13 +5934,16 @@ function Popout:Destroy(restore: boolean?)
 			self._padding.PaddingLeft = original.Padding.Left
 			self._padding.PaddingRight = original.Padding.Right
 		end
-		if self._list and original.ListPadding then
-			self._list.Padding = original.ListPadding
+		if self._list then
+			if original.ListPadding then
+				self._list.Padding = original.ListPadding
+			end
+			self._list.VerticalFlex = original.ListVerticalFlex or Enum.UIFlexAlignment.None
 		end
 		section.Frame.Visible = section.Visible
+		section:_UpdateDockWidgets()
 	end
 
-	section._popout = nil
 	self._maid:Destroy()
 end
 
@@ -4311,6 +5951,7 @@ local function NewColumnSection(column: ColumnObject, config: SectionConfig): Se
 	config = config or {}
 	local tab = column.Tab
 	local section = Section.new(tab, config, column.Frame)
+	section.Column = column
 	table.insert(tab.Sections, section)
 	return section
 end
@@ -4330,12 +5971,12 @@ function Tab.new(window, config: TabConfig): TabObject
 	self.Active = false
 	self.Visible = true
 
-	local buttonWidth = math.clamp(TextService:GetTextSize(self.Title, 13, Enum.Font.GothamBold, Vector2.new(100000, 32)).X + 38, 38, 100)
+	local buttonWidth = math.clamp(TextService:GetTextSize(self.Title, ScaleText(13), Enum.Font.GothamBold, Vector2.new(100000, 32)).X + 38, 38, math.floor(100 * TextScaleState.Value))
 
 	self.Button = Create("TextButton", {
 		Name = "Tab_" .. self.Title,
 		Size = UD2_N(0, buttonWidth, 0, 32),
-		BackgroundColor3 = COLORS.TabInactive,
+		BackgroundColor3 = T.TabInactive,
 		BorderSizePixel = 0,
 		Text = "",
 		AutoButtonColor = false,
@@ -4350,8 +5991,8 @@ function Tab.new(window, config: TabConfig): TabObject
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		BackgroundTransparency = 1,
 		Text = self.Title,
-		TextColor3 = COLORS.TextDim,
-		TextSize = 13,
+		TextColor3 = T.TextDim,
+		TextSize = Sz(13),
 		Font = Enum.Font.GothamBold,
 		Parent = self.Button,
 	})
@@ -4372,7 +6013,7 @@ function Tab.new(window, config: TabConfig): TabObject
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 4,
-		ScrollBarImageColor3 = COLORS.Accent,
+		ScrollBarImageColor3 = T.Accent,
 		CanvasSize = UD2_N(0, 0, 0, 0),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
@@ -4401,8 +6042,8 @@ function Tab.new(window, config: TabConfig): TabObject
 	end
 
 	local function updateColumns()
-		local contentWidth = window.ContentArea.AbsoluteSize.X
-		local viewportWidth = self.ScrollFrame.AbsoluteWindowSize.X
+		local contentWidth = window.ContentArea.AbsoluteSize.X / window.UIScaleValue
+		local viewportWidth = self.ScrollFrame.AbsoluteWindowSize.X / window.UIScaleValue
 		local minimumWidth = math.max(200, contentWidth / 2.5)
 		local availableWidth = math.max(0, viewportWidth - 16)
 		local columnWidth = math.max(minimumWidth, (availableWidth - 8 * (columnCount - 1)) / columnCount)
@@ -4428,13 +6069,13 @@ function Tab.new(window, config: TabConfig): TabObject
 
 	self._maid:Add(self.Button.MouseEnter:Connect(function()
 		if not self.Active then
-			Tween(self.Button, 0.2, { BackgroundColor3 = COLORS.TabHover })
+			Tween(self.Button, 0.2, { BackgroundColor3 = T.TabHover })
 		end
 	end))
 
 	self._maid:Add(self.Button.MouseLeave:Connect(function()
 		if not self.Active then
-			Tween(self.Button, 0.2, { BackgroundColor3 = COLORS.TabInactive })
+			Tween(self.Button, 0.2, { BackgroundColor3 = T.TabInactive })
 		end
 	end))
 
@@ -4453,14 +6094,14 @@ end
 function Tab:SetActive(active: boolean)
 	self.Active = active
 	if active then
-		Tween(self.Button, 0.3, { BackgroundColor3 = COLORS.TabActive })
+		Tween(self.Button, 0.3, { BackgroundColor3 = T.TabActive })
 		Tween(self.ButtonLabel, 0.3, { TextColor3 = C3_FRGB(255, 255, 255) })
 		self.ContentCanvas.Visible = true
 		self.ContentCanvas.GroupTransparency = 1
 		Tween(self.ContentCanvas, 0.35, { GroupTransparency = 0 })
 	else
-		Tween(self.Button, 0.3, { BackgroundColor3 = COLORS.TabInactive })
-		Tween(self.ButtonLabel, 0.3, { TextColor3 = COLORS.TextDim })
+		Tween(self.Button, 0.3, { BackgroundColor3 = T.TabInactive })
+		Tween(self.ButtonLabel, 0.3, { TextColor3 = T.TextDim })
 		local canvas = self.ContentCanvas
 		Tween(canvas, 0.2, { GroupTransparency = 1 })
 		task.delay(0.2, function()
@@ -4502,15 +6143,47 @@ function Window.new(config: WindowConfig): WindowObject
 	self._tabBarWidth = 0
 	local function accommodateTabBar(size)
 		self._baseSize = size
-		return UD2_N(size.X.Scale, size.X.Offset + (verticalTabs and self._tabBarWidth or 0), size.Y.Scale, size.Y.Offset)
+		local width = size.X.Offset + (verticalTabs and self._tabBarWidth or 0)
+		if not config.OverrideSize and size.X.Scale == 0 then
+			local viewport = GetCameraViewport()
+			local viewportWidth = viewport.X / self.UIScaleValue
+			local maxWidth = viewportWidth - 20
+			if IsTouchViewport(viewport) then
+				maxWidth = math.min(maxWidth, viewportWidth * 0.88)
+			end
+			width = math.min(width, math.max(maxWidth, 240))
+		end
+		return UD2_N(size.X.Scale, width, size.Y.Scale, size.Y.Offset)
+	end
+	self._accommodate = accommodateTabBar
+
+	local cameraViewport = GetCameraViewport()
+	if config.Haptics ~= nil then
+		HapticState.Enabled = not not config.Haptics
+	end
+	if config.TextScale ~= nil then
+		Library:SetTextScale(config.TextScale)
+	elseif not TextScaleState.Manual then
+		TextScaleState.Value = ComputeTextScale(cameraViewport)
+		ApplyTextScale()
+	end
+	self._autoScale = config.UIScale == nil
+	if config.UIScale ~= nil then
+		self.UIScaleValue = math.clamp(tonumber(config.UIScale) or 1, 0.25, 3)
+	else
+		self.UIScaleValue = ComputeUIScale(cameraViewport)
 	end
 
 	if config.OverrideSize then
 		self.Size = accommodateTabBar(config.Size)
-	else
-		self.Size = accommodateTabBar(CalculateWindowSize())
 		self._maid:Add(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-			self.Size = accommodateTabBar(CalculateWindowSize())
+			self:_RefreshScale()
+		end))
+	else
+		self.Size = accommodateTabBar(CalculateWindowSize(self.UIScaleValue))
+		self._maid:Add(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+			self:_RefreshScale()
+			self.Size = accommodateTabBar(CalculateWindowSize(self.UIScaleValue))
 			if self.IsOpen and (self.MainFrame and self.MainFrame:IsA("GuiObject")) then
 				if self.IsMinimized then
 					Tween(self.MainFrame, 0.3, { Size = UD2_N(self.Size.X.Scale, self.Size.X.Offset, 0, 40) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
@@ -4519,6 +6192,14 @@ function Window.new(config: WindowConfig): WindowObject
 				end
 			end
 		end))
+	end
+
+	assert(config.DockToggle == nil or config.DockToggle == "Auto" or type(config.DockToggle) == "boolean", "DockToggle must be \"Auto\" or a boolean")
+	self.Undockable = config.Undockable ~= false
+	if config.DockToggle == nil then
+		self.DockToggleMode = "Auto"
+	else
+		self.DockToggleMode = config.DockToggle
 	end
 
 	self.Parent = config.Parent or nil
@@ -4552,7 +6233,7 @@ function Window.new(config: WindowConfig): WindowObject
 		Size = self.Size,
 		Position = UD2_N(0.5, 0, 0.5, 0),
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = COLORS.Background,
+		BackgroundColor3 = T.Background,
 		BorderSizePixel = 0,
 		GroupTransparency = 0,
 		ClipsDescendants = true,
@@ -4560,8 +6241,9 @@ function Window.new(config: WindowConfig): WindowObject
 		Parent = self.ScreenGui,
 	})
 	AddCorner(self.MainFrame, 12)
+	self._uiScale = Create("UIScale", { Scale = self.UIScaleValue, Parent = self.MainFrame })
 
-	self.MainFrameStroke = AddStroke(self.MainFrame, COLORS.Border, 1)
+	self.MainFrameStroke = AddStroke(self.MainFrame, T.Border, 1)
 	self.MainFrameStroke.Transparency = startVisible and 0 or 1
 
 	Create("Frame", {
@@ -4569,7 +6251,7 @@ function Window.new(config: WindowConfig): WindowObject
 		Size = UD2_N(1, 30, 1, 30),
 		Position = UD2_N(0.5, 0, 0.5, 5),
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = COLORS.Shadow,
+		BackgroundColor3 = T.Shadow,
 		BackgroundTransparency = 0.6,
 		BorderSizePixel = 0,
 		ZIndex = 0,
@@ -4580,7 +6262,7 @@ function Window.new(config: WindowConfig): WindowObject
 	self.TopBar = Create("Frame", {
 		Name = "TopBar",
 		Size = UD2_N(1, 0, 0, 40),
-		BackgroundColor3 = COLORS.TopBar,
+		BackgroundColor3 = T.TopBar,
 		BorderSizePixel = 0,
 		Parent = self.MainFrame,
 	})
@@ -4589,7 +6271,7 @@ function Window.new(config: WindowConfig): WindowObject
 	Create("Frame", {
 		Size = UD2_N(1, 0, 0, 12),
 		Position = UD2_N(0, 0, 1, -12),
-		BackgroundColor3 = COLORS.TopBar,
+		BackgroundColor3 = T.TopBar,
 		BorderSizePixel = 0,
 		Parent = self.TopBar,
 	})
@@ -4599,8 +6281,8 @@ function Window.new(config: WindowConfig): WindowObject
 		Position = UD2_N(0, 14, 0, 0),
 		BackgroundTransparency = 1,
 		Text = self.Title,
-		TextColor3 = COLORS.Text,
-		TextSize = 16,
+		TextColor3 = T.Text,
+		TextSize = Sz(16),
 		Font = Enum.Font.GothamBold,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = self.TopBar,
@@ -4609,11 +6291,11 @@ function Window.new(config: WindowConfig): WindowObject
 	local closeBtn = Create("TextButton", {
 		Size = UD2_N(0, 28, 0, 28),
 		Position = UD2_N(1, -36, 0.5, -14),
-		BackgroundColor3 = COLORS.CloseBtn,
+		BackgroundColor3 = T.CloseBtn,
 		BorderSizePixel = 0,
 		Text = "×",
 		TextColor3 = C3_FRGB(255, 255, 255),
-		TextSize = 24,
+		TextSize = Sz(24),
 		Font = Enum.Font.GothamBold,
 		AutoButtonColor = false,
 		Parent = self.TopBar,
@@ -4621,10 +6303,10 @@ function Window.new(config: WindowConfig): WindowObject
 	AddCorner(closeBtn, 6)
 
 	closeBtn.MouseEnter:Connect(function()
-		Tween(closeBtn, 0.15, { BackgroundColor3 = COLORS.CloseBtnHover })
+		Tween(closeBtn, 0.15, { BackgroundColor3 = T.CloseBtnHover })
 	end)
 	closeBtn.MouseLeave:Connect(function()
-		Tween(closeBtn, 0.15, { BackgroundColor3 = COLORS.CloseBtn })
+		Tween(closeBtn, 0.15, { BackgroundColor3 = T.CloseBtn })
 	end)
 	closeBtn.MouseButton1Click:Connect(function()
 		self:SetVisible(false)
@@ -4633,11 +6315,11 @@ function Window.new(config: WindowConfig): WindowObject
 	local minimizeBtn = Create("TextButton", {
 		Size = UD2_N(0, 28, 0, 28),
 		Position = UD2_N(1, -68, 0.5, -14),
-		BackgroundColor3 = COLORS.TabInactive,
+		BackgroundColor3 = T.TabInactive,
 		BorderSizePixel = 0,
 		Text = "-",
-		TextColor3 = COLORS.Text,
-		TextSize = 20,
+		TextColor3 = T.Text,
+		TextSize = Sz(20),
 		Font = Enum.Font.GothamBold,
 		AutoButtonColor = false,
 		Parent = self.TopBar,
@@ -4645,10 +6327,10 @@ function Window.new(config: WindowConfig): WindowObject
 	AddCorner(minimizeBtn, 6)
 
 	minimizeBtn.MouseEnter:Connect(function()
-		Tween(minimizeBtn, 0.15, { BackgroundColor3 = COLORS.TabHover })
+		Tween(minimizeBtn, 0.15, { BackgroundColor3 = T.TabHover })
 	end)
 	minimizeBtn.MouseLeave:Connect(function()
-		Tween(minimizeBtn, 0.15, { BackgroundColor3 = COLORS.TabInactive })
+		Tween(minimizeBtn, 0.15, { BackgroundColor3 = T.TabInactive })
 	end)
 	minimizeBtn.MouseButton1Click:Connect(function()
 		self:Minimize()
@@ -4668,19 +6350,19 @@ function Window.new(config: WindowConfig): WindowObject
 			Size = UD2_N(0, holderWidth, 0, 24),
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UD2_N(1, -76, 0.5, 0),
-			BackgroundColor3 = COLORS.InputBg,
+			BackgroundColor3 = T.InputBg,
 			BorderSizePixel = 0,
 			Parent = self.TopBar,
 		})
 		AddCorner(toggleHolder, 6)
-		local toggleStroke = AddStroke(toggleHolder, COLORS.Border, 1)
+		local toggleStroke = AddStroke(toggleHolder, T.Border, 1)
 
 		local toggleBtn = Create("TextButton", {
 			Size = UD2_N(1, 0, 1, 0),
 			BackgroundTransparency = 1,
 			Text = initialKey.Name,
-			TextColor3 = COLORS.Accent,
-			TextSize = 12,
+			TextColor3 = T.Accent,
+			TextSize = Sz(12),
 			Font = Enum.Font.GothamBold,
 			AutoButtonColor = false,
 			Parent = toggleHolder,
@@ -4694,23 +6376,23 @@ function Window.new(config: WindowConfig): WindowObject
 
 		local function setToggleDisplay(key)
 			toggleBtn.Text = key and key.Name or "None"
-			toggleBtn.TextColor3 = key and COLORS.Accent or COLORS.TextMuted
+			Paint(toggleBtn, "TextColor3", key and T.Accent or T.TextMuted)
 			updateToggleWidth(key)
 		end
 
 		local function stopListeningForBind()
 			listeningForBind = false
 			setToggleDisplay(self._toggleKeybind)
-			Tween(toggleHolder, 0.2, { BackgroundColor3 = COLORS.InputBg })
-			Tween(toggleStroke, 0.2, { Color = COLORS.Border })
+			Tween(toggleHolder, 0.2, { BackgroundColor3 = T.InputBg })
+			Tween(toggleStroke, 0.2, { Color = T.Border })
 		end
 
 		local function startListeningForBind()
 			listeningForBind = true
 			toggleBtn.Text = "..."
-			toggleBtn.TextColor3 = COLORS.Text
-			Tween(toggleHolder, 0.2, { BackgroundColor3 = COLORS.ElementHover })
-			Tween(toggleStroke, 0.2, { Color = COLORS.Accent })
+			Paint(toggleBtn, "TextColor3", T.Text)
+			Tween(toggleHolder, 0.2, { BackgroundColor3 = T.ElementHover })
+			Tween(toggleStroke, 0.2, { Color = T.Accent })
 		end
 
 		self._maid:Add(toggleBtn.MouseButton1Click:Connect(function()
@@ -4755,7 +6437,7 @@ function Window.new(config: WindowConfig): WindowObject
 		Position = self.TabBarLocation == "Right" and UD2_N(1, -self._tabBarWidth, 0, 40)
 			or self.TabBarLocation == "Bottom" and UD2_N(0, 0, 1, -40)
 			or UD2_N(0, 0, 0, 40),
-		BackgroundColor3 = COLORS.TabBar,
+		BackgroundColor3 = T.TabBar,
 		BorderSizePixel = 0,
 		Parent = self.MainFrame,
 	})
@@ -4768,7 +6450,7 @@ function Window.new(config: WindowConfig): WindowObject
 		ScrollingDirection = verticalTabs and Enum.ScrollingDirection.Y or Enum.ScrollingDirection.X,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 0,
-		ScrollBarImageColor3 = COLORS.Accent,
+		ScrollBarImageColor3 = T.Accent,
 		ClipsDescendants = true,
 		AutomaticCanvasSize = verticalTabs and Enum.AutomaticSize.Y or Enum.AutomaticSize.X,
 		CanvasSize = UD2_N(0, 0, 0, 0),
@@ -4859,6 +6541,7 @@ function Window.new(config: WindowConfig): WindowObject
 	end))
 
 	self._minimizeBtn = minimizeBtn
+	self:_InitDocking()
 
 	if startVisible then
 		self.MainFrame.Size = UD2_N(0, 0, 0, 0)
@@ -4887,6 +6570,10 @@ function Window:Minimize()
 end
 
 function Window:Destroy()
+	self:_CancelDrag()
+	for record in table.clone(self._dropIndicators) do
+		self:_CloseIndicator(record, true)
+	end
 	if self._currentColorPicker then
 		self._currentColorPicker:_Close()
 	end
@@ -4912,22 +6599,49 @@ function Window:Destroy()
 	end
 end
 
+function Window:_RefreshScale()
+	if not self._autoScale then
+		return
+	end
+	self:_SetScale(ComputeUIScale(GetCameraViewport()))
+end
+
+function Window:_SetScale(scale: number)
+	if scale == self.UIScaleValue then
+		return
+	end
+	self.UIScaleValue = scale
+	if self._uiScale then
+		self._uiScale.Scale = scale
+	end
+	local layer = self._popoutLayer
+	if layer then
+		layer.Frame.Size = UD2_N(1 / scale, 0, 1 / scale, 0)
+		layer.Scale.Scale = scale
+		for _, popout in table.clone(layer.Popouts) do
+			popout:_Apply(popout.X, popout.Y, popout.W, popout.H)
+		end
+	end
+end
+
 function Window:_GetPopoutLayer()
 	local existing = self._popoutLayer
 	if existing then
 		return existing
 	end
 	local maid = Maid.new()
+	local scale = self.UIScaleValue
 	local frame = Create("Frame", {
 		Name = "PopoutLayer",
-		Size = UD2_N(1, 0, 1, 0),
+		Size = UD2_N(1 / scale, 0, 1 / scale, 0),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ZIndex = 900,
 		Parent = self.ScreenGui,
 	})
 	maid:Add(frame)
-	local layer = { Frame = frame, Maid = maid, Popouts = {}, TopZ = 0 }
+	local layerScale = Create("UIScale", { Scale = scale, Parent = frame })
+	local layer = { Frame = frame, Scale = layerScale, Maid = maid, Popouts = {}, TopZ = 0 }
 
 	maid:Add(self.ScreenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		for _, popout in table.clone(layer.Popouts) do
@@ -4981,6 +6695,679 @@ function Window:_DestroyPopoutLayer()
 	layer.Maid:Destroy()
 end
 
+local function GetPointerPosition(input)
+	if input.UserInputType == Enum.UserInputType.Touch then
+		local inset = GuiService:GetGuiInset()
+		return Vector2.new(input.Position.X + inset.X, input.Position.Y + inset.Y)
+	end
+	return UserInputService:GetMouseLocation()
+end
+
+local function PointInGui(point, gui)
+	if not gui or not gui.Parent then
+		return false
+	end
+	local position = gui.AbsolutePosition
+	local size = gui.AbsoluteSize
+	return point.X >= position.X and point.X <= position.X + size.X
+		and point.Y >= position.Y and point.Y <= position.Y + size.Y
+end
+
+local function GetColumnSections(tab, column, exclude)
+	local entries = {}
+	for index, other in tab.Sections do
+		if other ~= exclude and other.Column == column and not other._popout and other.Frame.Parent == column.Frame then
+			table.insert(entries, { Section = other, Order = other.Frame.LayoutOrder, Index = index })
+		end
+	end
+	table.sort(entries, function(a, b)
+		if a.Order ~= b.Order then
+			return a.Order < b.Order
+		end
+		return a.Index < b.Index
+	end)
+	local list = table.create(#entries)
+	for index, entry in entries do
+		list[index] = entry.Section
+	end
+	return list
+end
+
+local function NormalizeColumn(tab, column, exclude)
+	for index, other in GetColumnSections(tab, column, exclude) do
+		other.Frame.LayoutOrder = index * 1000
+	end
+end
+
+local function IsDockableTabOpen(window)
+	if not window.IsOpen or window.IsMinimized then
+		return false
+	end
+	local tab = window.ActiveTab
+	return tab ~= nil and tab.Visible
+end
+
+function Window:_InitDocking()
+	self._dockSections = {}
+	self._dropIndicators = {}
+	self._pending = nil
+	self._drag = nil
+	self._frozen = {}
+	self._touchInput = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+	local maid = self._maid
+
+	maid:Add(UserInputService.LastInputTypeChanged:Connect(function(lastType)
+		local isTouch = nil
+		if lastType == Enum.UserInputType.Touch then
+			isTouch = true
+		elseif lastType == Enum.UserInputType.MouseMovement
+			or lastType == Enum.UserInputType.MouseButton1
+			or lastType == Enum.UserInputType.MouseButton2
+			or lastType == Enum.UserInputType.MouseWheel
+			or lastType == Enum.UserInputType.Keyboard then
+			isTouch = false
+		end
+		if isTouch ~= nil and isTouch ~= self._touchInput then
+			self._touchInput = isTouch
+			self:_UpdateDockToggles()
+		end
+	end))
+
+	maid:Add(UserInputService.InputChanged:Connect(function(input)
+		local inputType = input.UserInputType
+		if inputType ~= Enum.UserInputType.MouseMovement and inputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		local pending = self._pending
+		if pending then
+			if pending.Touch and input ~= pending.Input then
+				return
+			end
+			local pointer = GetPointerPosition(input)
+			if (pointer - pending.Origin).Magnitude >= pending.Threshold then
+				self._pending = nil
+				self:_StartDrag(pending, pointer)
+			end
+			return
+		end
+		local drag = self._drag
+		if drag then
+			if drag.Touch and input ~= drag.Input then
+				return
+			end
+			self:_UpdateDrag(GetPointerPosition(input))
+		end
+	end))
+
+	maid:Add(UserInputService.InputEnded:Connect(function(input)
+		if not IsPrimaryInput(input) then
+			return
+		end
+		local isTouch = input.UserInputType == Enum.UserInputType.Touch
+		local pending = self._pending
+		if pending and pending.Touch == isTouch and (not isTouch or input == pending.Input) then
+			self:_EndPending()
+		end
+		local drag = self._drag
+		if drag and drag.Touch == isTouch and (not isTouch or input == drag.Input) then
+			self:_EndDrag()
+		end
+	end))
+end
+
+function Window:_ShouldShowDockToggle(): boolean
+	return false
+end
+
+function Window:_UpdateDockToggles()
+	for _, tab in self.Tabs do
+		for _, section in tab.Sections do
+			if section.Gripper and section.Gripper.Parent then
+				section:_UpdateDockWidgets()
+			end
+		end
+	end
+end
+
+function Window:_SetSectionDockMode(section, active: boolean)
+	self._dockSections[section] = nil
+end
+
+function Window:_ForgetSection(section)
+	if not self._dockSections then
+		return
+	end
+	self._dockSections[section] = nil
+	if self._pending and self._pending.Section == section then
+		self:_EndPending()
+	end
+	if self._drag and self._drag.Section == section then
+		self:_CancelDrag()
+	end
+end
+
+function Window:_RecordHome(section)
+	local column = section.Column
+	if not column then
+		section._home = nil
+		return
+	end
+	local order = section.Frame.LayoutOrder
+	local before = nil
+	local beforeOrder = nil
+	for _, other in section.Tab.Sections do
+		if other ~= section and other.Column == column and not other._popout and other.Frame.Visible then
+			local otherOrder = other.Frame.LayoutOrder
+			if otherOrder > order and (not beforeOrder or otherOrder < beforeOrder) then
+				before = other
+				beforeOrder = otherOrder
+			end
+		end
+	end
+	section._home = { Tab = section.Tab, Column = column, Before = before }
+end
+
+function Window:_FreezeScroll(gui)
+	if gui and gui.Parent and gui.ScrollingEnabled then
+		gui.ScrollingEnabled = false
+		table.insert(self._frozen, gui)
+	end
+end
+
+function Window:_UnfreezeScroll()
+	for _, gui in self._frozen do
+		if gui.Parent then
+			gui.ScrollingEnabled = true
+		end
+	end
+	table.clear(self._frozen)
+end
+
+function Window:_DockPress(section, input, source)
+	if self._pending or self._drag or section._docking or not section.Undockable then
+		return
+	end
+	if source ~= "Gripper" and source ~= "Handle" then
+		return
+	end
+	local isTouch = input.UserInputType == Enum.UserInputType.Touch
+	self._pending = {
+		Section = section,
+		Input = input,
+		Origin = GetPointerPosition(input),
+		Source = source,
+		Touch = isTouch,
+		Threshold = isTouch and DOCK_TAP_SLOP or DOCK_MOUSE_SLOP,
+	}
+	section._dockSuppressUntil = 0
+	if isTouch then
+		self:_FreezeScroll(section.Tab.ScrollFrame)
+		if section._popout then
+			self:_FreezeScroll(section._popout.Scroll)
+		end
+	end
+end
+
+function Window:_StartHeldDrag(section, input)
+	if self._pending or self._drag or section._docking or not section.Undockable or section._popout then
+		return false
+	end
+	if not section.Frame.Parent or input.UserInputType ~= Enum.UserInputType.Touch then
+		return false
+	end
+	local pointer = GetPointerPosition(input)
+	local pending = {
+		Section = section,
+		Input = input,
+		Origin = pointer,
+		Source = "Gripper",
+		Touch = true,
+		Threshold = 0,
+		Held = true,
+	}
+	section._dockSuppressUntil = 0
+	self:_FreezeScroll(section.Tab.ScrollFrame)
+	self:_StartDrag(pending, pointer)
+	if not self._drag then
+		self:_UnfreezeScroll()
+		return false
+	end
+	return true
+end
+
+function Window:_EndPending()
+	self._pending = nil
+	self:_UnfreezeScroll()
+end
+
+function Window:_OpenIndicator(column, order: number, height: number, instant: boolean)
+	local frame = Create("Frame", {
+		Name = "DropIndicator",
+		Size = UD2_N(1, 0, 0, instant and height or 0),
+		BackgroundColor3 = T.Accent,
+		BackgroundTransparency = 0.88,
+		BorderSizePixel = 0,
+		LayoutOrder = order,
+		ClipsDescendants = true,
+		Parent = column.Frame,
+	})
+	AddCorner(frame, 10)
+	local stroke = AddStroke(frame, T.Accent, 2)
+	stroke.Transparency = instant and 0.25 or 1
+	Create("TextLabel", {
+		Size = UD2_N(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "Drop here",
+		TextColor3 = T.Accent,
+		TextSize = Sz(12),
+		Font = Enum.Font.GothamMedium,
+		Parent = frame,
+	})
+	if not instant then
+		Tween(frame, 0.2, { Size = UD2_N(1, 0, 0, height) })
+		Tween(stroke, 0.2, { Transparency = 0.25 })
+	end
+	local record = { Frame = frame, Stroke = stroke, Height = height, Closed = false }
+	self._dropIndicators[record] = true
+	return record
+end
+
+function Window:_CloseIndicator(record, instant: boolean?)
+	if not record or record.Closed then
+		return
+	end
+	record.Closed = true
+	self._dropIndicators[record] = nil
+	local frame = record.Frame
+	if instant or not frame.Parent then
+		frame:Destroy()
+		return
+	end
+	Tween(frame, 0.18, { Size = UD2_N(1, 0, 0, 0) })
+	Tween(record.Stroke, 0.18, { Transparency = 1 })
+	task.delay(0.22, function()
+		frame:Destroy()
+	end)
+end
+
+function Window:_IndicatorOrder(tab, column, section, before)
+	if before then
+		return before.Frame.LayoutOrder - 1
+	end
+	local list = GetColumnSections(tab, column, section)
+	local last = list[#list]
+	return last and (last.Frame.LayoutOrder + 1) or 1
+end
+
+function Window:_ResolveDropTarget(pointer, drag)
+	if not IsDockableTabOpen(self) then
+		return nil
+	end
+	local tab = self.ActiveTab
+	local section = drag.Section
+	if not PointInGui(pointer, tab.ScrollFrame) then
+		return nil
+	end
+	local layer = self._popoutLayer
+	if layer then
+		for _, popout in layer.Popouts do
+			if popout ~= drag.Popout and popout.Frame.Visible and PointInGui(pointer, popout.Frame) then
+				return nil
+			end
+		end
+	end
+
+	local column = nil
+	local bestDistance = math.huge
+	for index = 1, tab.Columns do
+		local candidate = tab[index]
+		local position = candidate.Frame.AbsolutePosition.X
+		local width = candidate.Frame.AbsoluteSize.X
+		local distance = 0
+		if pointer.X < position then
+			distance = position - pointer.X
+		elseif pointer.X > position + width then
+			distance = pointer.X - (position + width)
+		end
+		if distance < bestDistance then
+			bestDistance = distance
+			column = candidate
+		end
+	end
+	if not column then
+		return nil
+	end
+
+	local gaps = {}
+	for _, child in column.Frame:GetChildren() do
+		if child.Name == "DropIndicator" then
+			table.insert(gaps, { Order = child.LayoutOrder, Size = child.AbsoluteSize.Y + 8 * self.UIScaleValue })
+		end
+	end
+	local before = nil
+	for _, other in GetColumnSections(tab, column, section) do
+		local frame = other.Frame
+		if frame.Visible then
+			local mid = frame.AbsolutePosition.Y + frame.AbsoluteSize.Y / 2
+			for _, gap in gaps do
+				if gap.Order < frame.LayoutOrder then
+					mid -= gap.Size
+				end
+			end
+			if mid > pointer.Y then
+				before = other
+				break
+			end
+		end
+	end
+	return { Tab = tab, Column = column, Before = before }
+end
+
+function Window:_SetDropTarget(drag, target)
+	local current = drag.Target
+	if current == nil and target == nil then
+		return
+	end
+	if current and target and current.Column == target.Column and current.Before == target.Before then
+		return
+	end
+	if drag.Indicator then
+		self:_CloseIndicator(drag.Indicator)
+		drag.Indicator = nil
+	end
+	drag.Target = target
+	if target and drag.Touch then
+		PlayHaptic("Select")
+	end
+	if target then
+		if not drag.Normalized[target.Column] then
+			drag.Normalized[target.Column] = true
+			NormalizeColumn(target.Tab, target.Column, drag.Section)
+		end
+		local order = self:_IndicatorOrder(target.Tab, target.Column, drag.Section, target.Before)
+		drag.Indicator = self:_OpenIndicator(target.Column, order, drag.Height, false)
+	end
+	drag.Popout:SetDragging(true, target ~= nil)
+end
+
+function Window:_StartDrag(pending, pointer)
+	local section = pending.Section
+	if section._docking or not section.Frame.Parent then
+		self:_UnfreezeScroll()
+		return
+	end
+	local layer = self:_GetPopoutLayer()
+	local drag = {
+		Section = section,
+		Input = pending.Input,
+		Touch = pending.Touch,
+		Held = pending.Held == true,
+		Moved = false,
+		StartPointer = pointer,
+		Normalized = {},
+		LastPointer = pointer,
+		Target = nil,
+		Indicator = nil,
+	}
+	local popout = section._popout
+	if not popout then
+		local frame = section.Frame
+		local tab = section.Tab
+		local column = section.Column
+		NormalizeColumn(tab, column, nil)
+		drag.Normalized[column] = true
+		local relative = (frame.AbsolutePosition - layer.Frame.AbsolutePosition) / self.UIScaleValue
+		local height = frame.AbsoluteSize.Y / self.UIScaleValue
+		drag.Height = height
+		section:SetDockMode(false)
+		popout = Popout.new(section, { Position = relative, _Lift = true })
+		drag.Indicator = self:_OpenIndicator(column, frame.LayoutOrder, height, true)
+		drag.Target = { Tab = tab, Column = column, Before = section._home and section._home.Before or nil }
+	else
+		drag.Height = math.max(section.Frame.Size.Y.Offset, 36)
+	end
+	drag.Popout = popout
+	popout:BringToFront()
+	popout._lastClick = 0
+	self:_FreezeScroll(popout.Scroll)
+
+	local origin = layer.Frame.AbsolutePosition
+	local pointerLocal = (pointer - origin) / self.UIScaleValue
+	drag.Grab = Vector2.new(
+		math.clamp(pointerLocal.X - popout.X, 0, popout.W),
+		math.clamp(pointerLocal.Y - popout.Y, 0, popout.H)
+	)
+	drag.Sink = Create("TextButton", {
+		Name = "DragSink",
+		Size = UD2_N(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 60,
+		Parent = popout.Frame,
+	})
+	popout:SetDragging(true, drag.Target ~= nil)
+	section._dockSuppressUntil = math.huge
+
+	drag.Heartbeat = RunService.Heartbeat:Connect(function(dt)
+		local tab = self.ActiveTab
+		if not tab or not IsDockableTabOpen(self) then
+			return
+		end
+		local scroll = tab.ScrollFrame
+		local position = scroll.AbsolutePosition
+		local size = scroll.AbsoluteSize
+		local last = drag.LastPointer
+		if last.X < position.X or last.X > position.X + size.X then
+			return
+		end
+		local edge = 40
+		local direction = 0
+		if last.Y < position.Y + edge and last.Y > position.Y - 60 then
+			direction = -(1 - math.clamp((last.Y - position.Y) / edge, 0, 1))
+		elseif last.Y > position.Y + size.Y - edge and last.Y < position.Y + size.Y + 60 then
+			direction = 1 - math.clamp((position.Y + size.Y - last.Y) / edge, 0, 1)
+		end
+		if direction == 0 then
+			return
+		end
+		local maxY = math.max(0, scroll.AbsoluteCanvasSize.Y - scroll.AbsoluteWindowSize.Y)
+		local nextY = math.clamp(scroll.CanvasPosition.Y + direction * 700 * dt, 0, maxY)
+		if nextY ~= scroll.CanvasPosition.Y then
+			scroll.CanvasPosition = Vector2.new(scroll.CanvasPosition.X, nextY)
+			self:_SetDropTarget(drag, self:_ResolveDropTarget(drag.LastPointer, drag))
+		end
+	end)
+
+	self._drag = drag
+	if drag.Touch and not drag.Held then
+		PlayHaptic("Tick")
+	end
+	self:_UpdateDrag(pointer)
+end
+
+function Window:_UpdateDrag(pointer)
+	local drag = self._drag
+	if not drag then
+		return
+	end
+	local popout = drag.Popout
+	if popout._destroyed then
+		self:_CancelDrag()
+		return
+	end
+	drag.LastPointer = pointer
+	if not drag.Moved and (pointer - drag.StartPointer).Magnitude > DOCK_TAP_SLOP then
+		drag.Moved = true
+	end
+	local origin = popout.Layer.Frame.AbsolutePosition
+	local position = (pointer - origin) / self.UIScaleValue - drag.Grab
+	popout:_Apply(position.X, position.Y, popout.W, popout.H)
+	self:_SetDropTarget(drag, self:_ResolveDropTarget(pointer, drag))
+end
+
+function Window:_FinishDragVisuals(drag)
+	if drag.Heartbeat then
+		drag.Heartbeat:Disconnect()
+		drag.Heartbeat = nil
+	end
+	if drag.Sink then
+		drag.Sink:Destroy()
+		drag.Sink = nil
+	end
+	self:_UnfreezeScroll()
+end
+
+function Window:_EndDrag()
+	local drag = self._drag
+	if not drag then
+		return
+	end
+	self._drag = nil
+	local section = drag.Section
+	local popout = drag.Popout
+	self:_FinishDragVisuals(drag)
+	section._dockSuppressUntil = os.clock() + 0.3
+	if popout._destroyed then
+		self:_CloseIndicator(drag.Indicator, true)
+		return
+	end
+	local target = drag.Target
+	if drag.Held and not drag.Moved then
+		target = nil
+	end
+	if target and drag.Indicator then
+		self:_CompleteDock(section, popout, target, drag.Indicator, drag.Touch)
+	else
+		if drag.Touch and not drag.Held then
+			PlayHaptic("Tick")
+		end
+		self:_CloseIndicator(drag.Indicator)
+		popout:SetDragging(false)
+		popout:_Remember()
+	end
+end
+
+function Window:_CancelDrag()
+	local pending = self._pending
+	if pending then
+		self:_EndPending()
+	end
+	local drag = self._drag
+	if not drag then
+		return
+	end
+	self._drag = nil
+	self:_FinishDragVisuals(drag)
+	self:_CloseIndicator(drag.Indicator, true)
+	drag.Section._dockSuppressUntil = 0
+	if not drag.Popout._destroyed then
+		drag.Popout:SetDragging(false)
+	end
+end
+
+function Window:_DockNow(section, tab, column, before)
+	local list = GetColumnSections(tab, column, section)
+	local insertAt = #list + 1
+	if before then
+		local index = table.find(list, before)
+		if index then
+			insertAt = index
+		end
+	end
+	table.insert(list, insertAt, section)
+	if section.Tab ~= tab then
+		local previous = table.find(section.Tab.Sections, section)
+		if previous then
+			table.remove(section.Tab.Sections, previous)
+		end
+		table.insert(tab.Sections, section)
+		section.Tab = tab
+	end
+	section.Column = column
+	section.Frame.Parent = column.Frame
+	for index, other in list do
+		other.Frame.LayoutOrder = index
+	end
+	SectionOrder = math.max(SectionOrder, #list)
+end
+
+function Window:_CompleteDock(section, popout, target, record, haptic)
+	section._docking = true
+	popout._animating = true
+
+	local function finish()
+		section._docking = false
+		popout._animating = false
+		local column = target.Column
+		if popout._destroyed or not section.Frame.Parent then
+			self:_CloseIndicator(record, true)
+			return
+		end
+		if not column.Frame.Parent then
+			self:_CloseIndicator(record)
+			popout:SetDragging(false)
+			popout:_Remember()
+			return
+		end
+		local before = target.Before
+		if before and (before._popout or before.Column ~= column or before.Frame.Parent ~= column.Frame) then
+			before = nil
+		end
+		popout:Destroy(true)
+		self:_DockNow(section, target.Tab, column, before)
+		self:_CloseIndicator(record, true)
+		section:SetDockMode(false)
+		section:_RefreshDock()
+		if haptic then
+			PlayHaptic("Dock")
+		end
+	end
+
+	if record and record.Frame.Parent and popout.Frame.Parent and IsDockableTabOpen(self) then
+		local scale = self.UIScaleValue
+		local origin = popout.Layer.Frame.AbsolutePosition
+		local position = (record.Frame.AbsolutePosition - origin) / scale
+		Tween(popout.Frame, 0.2, {
+			Position = UD2_N(0, position.X, 0, position.Y),
+			Size = UD2_N(0, record.Frame.AbsoluteSize.X / scale, 0, record.Height),
+		})
+		task.delay(0.2, finish)
+	else
+		finish()
+	end
+end
+
+function Window:_DockHome(section, haptic)
+	local popout = section._popout
+	if not popout or section._docking or (self._drag and self._drag.Section == section) then
+		return
+	end
+	local home = section._home
+	local tab = section.Tab
+	local column = section.Column
+	local before = nil
+	if home and home.Column.Frame.Parent and table.find(self.Tabs, home.Tab) then
+		tab = home.Tab
+		column = home.Column
+		before = home.Before
+	end
+	if not column or not column.Frame.Parent then
+		return
+	end
+	if before and (before._popout or before.Column ~= column or before.Frame.Parent ~= column.Frame) then
+		before = nil
+	end
+	local record = nil
+	if IsDockableTabOpen(self) and tab == self.ActiveTab then
+		NormalizeColumn(tab, column, section)
+		local order = self:_IndicatorOrder(tab, column, section, before)
+		record = self:_OpenIndicator(column, order, math.max(section.Frame.Size.Y.Offset, 36), false)
+		popout:BringToFront()
+	end
+	self:_CompleteDock(section, popout, { Tab = tab, Column = column, Before = before }, record, haptic)
+end
+
 function Window:_GetPickerShadow(section)
 	local popout = section and section._popout
 	if popout and popout.PickerShadow and popout.PickerShadow.Parent then
@@ -5003,8 +7390,7 @@ function Window:_UpdateTabBarWidth()
 	self.TabBar.Position = self.TabBarLocation == "Right" and UD2_N(1, -width, 0, 40) or UD2_N(0, 0, 0, 40)
 	self.ContentArea.Size = UD2_N(1, -width, 1, -40)
 	self.ContentArea.Position = self.TabBarLocation == "Left" and UD2_N(0, width, 0, 40) or UD2_N(0, 0, 0, 40)
-	local baseSize = self._baseSize
-	self.Size = UD2_N(baseSize.X.Scale, baseSize.X.Offset + width, baseSize.Y.Scale, baseSize.Y.Offset)
+	self.Size = self._accommodate(self._baseSize)
 	if self.IsOpen then
 		Tween(self.MainFrame, 0.3, {
 			Size = self.IsMinimized and UD2_N(self.Size.X.Scale, self.Size.X.Offset, 0, 40) or self.Size,
@@ -5097,9 +7483,9 @@ end
 local function GetToastTypeColor(toastType)
 	local value = TOAST_TYPE_COLOR_KEY[toastType or "Library"]
 	if value == "Accent" then
-		return COLORS.Accent
+		return T.Accent
 	end
-	return value or COLORS.Accent
+	return value or T.Accent
 end
 
 local function MeasureToastWidth(text, textSize, maxContentWidth)
@@ -5193,10 +7579,10 @@ function Toast.new(window, config: ToastConfig)
 	local position = config.Position or "Bottom"
 	local toastType = config.Type or "Library"
 
-	local textSize = config.TextSize or Library.Theme.TextSize
-	local textColor = config.TextColor or Library.Theme.TextColor
+	local textSize = ScaleText(config.TextSize or Library.Theme.TextSize)
+	local textColor = config.TextColor or (Library.Theme.TextColor == COLORS.Text and T.Text or Library.Theme.TextColor)
 	local typeColor = GetToastTypeColor(toastType)
-	local backgroundColor = config.BackgroundColor or COLORS.NotificationBg
+	local backgroundColor = config.BackgroundColor or T.NotificationBg
 	local borderColor = config.BorderColor or typeColor
 	local showDurationBar = config.ShowDurationBar
 	if showDurationBar == nil then
@@ -5595,17 +7981,17 @@ function Library:Notify(config: NotifyConfig)
 	end
 	local container = notifGui:FindFirstChild("NotificationContainer")
 	local title = config.Title or "Notification"
-	local titleSize = config.TitleTextSize or 14
+	local titleSize = ScaleText(config.TitleTextSize or 14)
 	local content = config.Content or ""
-	local contentSize = config.ContentTextSize or 12
+	local contentSize = ScaleText(config.ContentTextSize or 12)
 	local duration = config.Duration or 3
 	local hasContent = content ~= ""
 	local notifHeight = hasContent and 70 or 50
-	local notificationColor = config.NotificationColor or COLORS.NotificationBg
-	local notificationBorderColor = config.NotificationBorderColor or COLORS.NotificationBorder
-	local titleTextColor = config.TitleTextColor or COLORS.Text
-	local contentTextColor = config.ContentTextColor or COLORS.TextDim
-	local durationBarColor = config.DurationBarColor or notificationBorderColor or COLORS.Accent or C3_FRGB(88, 101, 242)
+	local notificationColor = config.NotificationColor or T.NotificationBg
+	local notificationBorderColor = config.NotificationBorderColor or T.NotificationBorder
+	local titleTextColor = config.TitleTextColor or T.Text
+	local contentTextColor = config.ContentTextColor or T.TextDim
+	local durationBarColor = config.DurationBarColor or notificationBorderColor or T.Accent or C3_FRGB(88, 101, 242)
 
 	local notif = Create("CanvasGroup", {
 		Name = "Notification",
@@ -5686,6 +8072,33 @@ function Library:Notify(config: NotifyConfig)
 	task.delay(duration, shrinkNotification)
 end
 
+function Library:SetHapticsEnabled(enabled: boolean)
+	HapticState.Enabled = not not enabled
+end
+
+function Library:GetHapticsEnabled(): boolean
+	return HapticState.Enabled
+end
+
+function Library:SetTextScale(scale: number)
+	local number = tonumber(scale)
+	if number == nil or number ~= number then
+		warn("Invalid text scale")
+		return
+	end
+	TextScaleState.Manual = true
+	TextScaleState.Value = math.clamp(number, 0.75, 2)
+	ApplyTextScale()
+end
+
+function Library:GetTextScale(): number
+	return TextScaleState.Value
+end
+
+function Library:ProgressBar(config: GlobalProgressBarConfig): GlobalProgressBarObject
+	return GlobalProgressBar.new(config or {})
+end
+
 function Library:NewAuth(config: NewAuthConfig)
 	config = config or {}
 	local title = config.Title or "Key System"
@@ -5729,7 +8142,7 @@ function Library:NewAuth(config: NewAuthConfig)
 		Size = UD2_N(0, cardW, 0, 0),
 		Position = UD2_N(0.5, 0, 0.5, 0),
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = COLORS.Background,
+		BackgroundColor3 = T.Background,
 		BorderSizePixel = 0,
 		GroupTransparency = 1,
 		ClipsDescendants = true,
@@ -5737,7 +8150,7 @@ function Library:NewAuth(config: NewAuthConfig)
 		Parent = authGui,
 	})
 	AddCorner(card, 12)
-	AddStroke(card, COLORS.Border, 1)
+	AddStroke(card, T.Border, 1)
 
 	Create("ImageLabel", {
 		Name = "Shadow",
@@ -5758,7 +8171,7 @@ function Library:NewAuth(config: NewAuthConfig)
 	local topBar = Create("Frame", {
 		Name = "TopBar",
 		Size = UD2_N(1, 0, 0, 44),
-		BackgroundColor3 = COLORS.TopBar,
+		BackgroundColor3 = T.TopBar,
 		BorderSizePixel = 0,
 		ZIndex = 11,
 		Parent = card,
@@ -5767,7 +8180,7 @@ function Library:NewAuth(config: NewAuthConfig)
 	Create("Frame", {
 		Size = UD2_N(1, 0, 0, 12),
 		Position = UD2_N(0, 0, 1, -12),
-		BackgroundColor3 = COLORS.TopBar,
+		BackgroundColor3 = T.TopBar,
 		BorderSizePixel = 0,
 		ZIndex = 11,
 		Parent = topBar,
@@ -5778,8 +8191,8 @@ function Library:NewAuth(config: NewAuthConfig)
 		Position = UD2_N(0, 12, 0, 0),
 		BackgroundTransparency = 1,
 		Text = title,
-		TextColor3 = COLORS.Text,
-		TextSize = 14,
+		TextColor3 = T.Text,
+		TextSize = Sz(14),
 		Font = Enum.Font.GothamBold,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 12,
@@ -5798,11 +8211,11 @@ function Library:NewAuth(config: NewAuthConfig)
 	local closeBtn = Create("TextButton", {
 		Size = UD2_N(0, 26, 0, 26),
 		Position = UD2_N(1, -36, 0.5, -13),
-		BackgroundColor3 = COLORS.CloseBtn,
+		BackgroundColor3 = T.CloseBtn,
 		BorderSizePixel = 0,
 		Text = "×",
 		TextColor3 = C3_FRGB(255, 255, 255),
-		TextSize = 20,
+		TextSize = Sz(20),
 		Font = Enum.Font.GothamBold,
 		AutoButtonColor = false,
 		ZIndex = 12,
@@ -5811,16 +8224,16 @@ function Library:NewAuth(config: NewAuthConfig)
 	AddCorner(closeBtn, 6)
 
 	closeBtn.MouseEnter:Connect(function()
-		Tween(closeBtn, 0.15, { BackgroundColor3 = COLORS.CloseBtnHover })
+		Tween(closeBtn, 0.15, { BackgroundColor3 = T.CloseBtnHover })
 	end)
 	closeBtn.MouseLeave:Connect(function()
-		Tween(closeBtn, 0.15, { BackgroundColor3 = COLORS.CloseBtn })
+		Tween(closeBtn, 0.15, { BackgroundColor3 = T.CloseBtn })
 	end)
 
 	local sep = Create("Frame", {
 		Size = UD2_N(1, -24, 0, 1),
 		Position = UD2_N(0, 12, 0, 57),
-		BackgroundColor3 = COLORS.Border,
+		BackgroundColor3 = T.Border,
 		BorderSizePixel = 0,
 		ZIndex = 11,
 		Parent = card,
@@ -5841,8 +8254,8 @@ function Library:NewAuth(config: NewAuthConfig)
 		Position = UD2_N(0.5, 0, 0, 65),
 		BackgroundTransparency = 1,
 		Text = "Enter your license key below to continue.",
-		TextColor3 = COLORS.TextMuted,
-		TextSize = 13,
+		TextColor3 = T.TextMuted,
+		TextSize = Sz(13),
 		Font = Enum.Font.GothamMedium,
 		ZIndex = 11,
 		Parent = card,
@@ -5853,14 +8266,14 @@ function Library:NewAuth(config: NewAuthConfig)
 		Name = "InputHolder",
 		Size = UD2_N(1, -24, 0, 36),
 		Position = UD2_N(0, 12, 0, 96),
-		BackgroundColor3 = COLORS.InputBg,
+		BackgroundColor3 = T.InputBg,
 		BorderSizePixel = 0,
 		ZIndex = 11,
 		Parent = card,
 		ClipsDescendants = true,
 	})
 	AddCorner(inputHolder, 8)
-	local inputStroke = AddStroke(inputHolder, COLORS.Border, 1)
+	local inputStroke = AddStroke(inputHolder, T.Border, 1)
 
 	local keyInput = Create("TextBox", {
 		Size = UD2_N(1, -20, 1, 0),
@@ -5868,9 +8281,9 @@ function Library:NewAuth(config: NewAuthConfig)
 		BackgroundTransparency = 1,
 		Text = "",
 		PlaceholderText = "Paste or type your key here...",
-		PlaceholderColor3 = COLORS.TextMuted,
-		TextColor3 = COLORS.Text,
-		TextSize = 13,
+		PlaceholderColor3 = T.TextMuted,
+		TextColor3 = T.Text,
+		TextSize = Sz(13),
 		Font = Enum.Font.GothamMedium,
 		ClearTextOnFocus = false,
 		ZIndex = 12,
@@ -5880,11 +8293,11 @@ function Library:NewAuth(config: NewAuthConfig)
 	local inputFocused = false
 	keyInput.Focused:Connect(function()
 		inputFocused = true
-		Tween(inputStroke, 0.2, { Color = COLORS.Accent })
+		Tween(inputStroke, 0.2, { Color = T.Accent })
 	end)
 	keyInput.FocusLost:Connect(function()
 		inputFocused = false
-		Tween(inputStroke, 0.2, { Color = COLORS.Border })
+		Tween(inputStroke, 0.2, { Color = T.Border })
 	end)
 
 	local btnY = 144
@@ -5894,20 +8307,20 @@ function Library:NewAuth(config: NewAuthConfig)
 	local getKeyFrame = Create("Frame", {
 		Size = UD2_N(0, 0, 0, btnH),
 		Position = UD2_N(0, 12, 0, btnY),
-		BackgroundColor3 = COLORS.TabInactive,
+		BackgroundColor3 = T.TabInactive,
 		BorderSizePixel = 0,
 		ZIndex = 11,
 		Parent = card,
 	})
 	AddCorner(getKeyFrame, 8)
-	AddStroke(getKeyFrame, COLORS.Border, 1)
+	AddStroke(getKeyFrame, T.Border, 1)
 
 	local getKeyBtn = Create("TextButton", {
 		Size = UD2_N(1, 0, 1, 0),
 		BackgroundTransparency = 1,
 		Text = "GET KEY",
-		TextColor3 = COLORS.TextDim,
-		TextSize = 12,
+		TextColor3 = T.TextDim,
+		TextSize = Sz(12),
 		Font = Enum.Font.GothamBold,
 		ZIndex = 12,
 		Parent = getKeyFrame,
@@ -5917,7 +8330,7 @@ function Library:NewAuth(config: NewAuthConfig)
 	local activateFrame = Create("Frame", {
 		Size = UD2_N(0, 0, 0, btnH),
 		Position = UD2_N(0, 12, 0, btnY),
-		BackgroundColor3 = COLORS.Accent,
+		BackgroundColor3 = T.Accent,
 		BorderSizePixel = 0,
 		ZIndex = 11,
 		Parent = card,
@@ -5929,7 +8342,7 @@ function Library:NewAuth(config: NewAuthConfig)
 		BackgroundTransparency = 1,
 		Text = "ACTIVATE",
 		TextColor3 = C3_FRGB(255, 255, 255),
-		TextSize = 12,
+		TextSize = Sz(12),
 		Font = Enum.Font.GothamBold,
 		ZIndex = 12,
 		Parent = activateFrame,
@@ -5953,7 +8366,7 @@ function Library:NewAuth(config: NewAuthConfig)
 		BackgroundTransparency = 1,
 		Text = "",
 		TextColor3 = C3_FRGB(255, 85, 85),
-		TextSize = 11,
+		TextSize = Sz(11),
 		Font = Enum.Font.GothamMedium,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		ZIndex = 11,
@@ -5966,7 +8379,7 @@ function Library:NewAuth(config: NewAuthConfig)
 	local errorToken = 0
 
 	local function setStatus(text, isError)
-		statusLabel.TextColor3 = isError and C3_FRGB(255, 85, 85) or C3_FRGB(85, 220, 130)
+		Paint(statusLabel, "TextColor3", isError and C3_FRGB(255, 85, 85) or C3_FRGB(85, 220, 130))
 		statusLabel.Text = text
 	end
 
@@ -5997,12 +8410,12 @@ function Library:NewAuth(config: NewAuthConfig)
 	end)
 
 	getKeyBtn.MouseEnter:Connect(function()
-		Tween(getKeyFrame, 0.2, { BackgroundColor3 = COLORS.TabHover })
-		Tween(getKeyBtn, 0.2, { TextColor3 = COLORS.Text })
+		Tween(getKeyFrame, 0.2, { BackgroundColor3 = T.TabHover })
+		Tween(getKeyBtn, 0.2, { TextColor3 = T.Text })
 	end)
 	getKeyBtn.MouseLeave:Connect(function()
-		Tween(getKeyFrame, 0.2, { BackgroundColor3 = COLORS.TabInactive })
-		Tween(getKeyBtn, 0.2, { TextColor3 = COLORS.TextDim })
+		Tween(getKeyFrame, 0.2, { BackgroundColor3 = T.TabInactive })
+		Tween(getKeyBtn, 0.2, { TextColor3 = T.TextDim })
 	end)
 	getKeyBtn.MouseButton1Down:Connect(function()
 		Tween(getKeyFrame, 0.1, { Size = UD2_N(0, math.floor((cardW - 24) * 0.42) - 2, 0, btnH - 2) })
@@ -6017,11 +8430,11 @@ function Library:NewAuth(config: NewAuthConfig)
 	end)
 
 	activateBtn.MouseEnter:Connect(function()
-		Tween(activateFrame, 0.2, { BackgroundColor3 = COLORS.AccentHover })
+		Tween(activateFrame, 0.2, { BackgroundColor3 = T.AccentHover })
 	end)
 	activateBtn.MouseLeave:Connect(function()
 		if not authed then
-			Tween(activateFrame, 0.2, { BackgroundColor3 = COLORS.Accent })
+			Tween(activateFrame, 0.2, { BackgroundColor3 = T.Accent })
 		end
 	end)
 	activateBtn.MouseButton1Down:Connect(function()
@@ -6070,11 +8483,11 @@ function Library:NewAuth(config: NewAuthConfig)
 				activateBtn.Text = "ACTIVATE"
 				setStatus("Invalid key. Please try again.", true)
 				errorToken += 1
-				local myToken = errorTo+ken
+				local myToken = errorToken
 				Tween(inputStroke, 0.2, { Color = C3_FRGB(255, 75, 75) })
 				task.delay(0.75, function()
 					if myToken == errorToken and not inputFocused then
-						Tween(inputStroke, 0.2, { Color = COLORS.Border })
+						Tween(inputStroke, 0.2, { Color = T.Border })
 					end
 				end)
 				shakeCard()
@@ -6103,13 +8516,20 @@ function Library:SetTheme(Colors: ThemeColors)
 		warn("Invalid theme format")
 		return
 	end
+	local previousText = COLORS.Text
 	for key, value in Colors do
-		if COLORS[key] ~= nil then
-			COLORS[key] = value
-		else
+		if COLORS[key] == nil then
 			warn("Unknown color key:", key)
+		elseif typeof(value) ~= "Color3" then
+			warn("Invalid color for key:", key)
+		else
+			COLORS[key] = value
 		end
 	end
+	if Library.Theme.TextColor == previousText then
+		Library.Theme.TextColor = COLORS.Text
+	end
+	ApplyTheme()
 end
 
 function Library:SetPresetColors(Colors: { Color3 })
@@ -6136,6 +8556,18 @@ function Library:Unload()
 	end
 	table.clear(ActiveWindows)
 	table.clear(PopoutMemory)
+
+	if HapticService then
+		SetHapticMotor(0)
+	end
+	for bar in table.clone(GlobalProgressState.Bars) do
+		bar:Destroy()
+	end
+	if GlobalProgressState.Gui then
+		GlobalProgressState.Gui:Destroy()
+	end
+	GlobalProgressState.Gui = nil
+	GlobalProgressState.Container = nil
 
 	for _, item in (GlobalMaidList) do
 		if typeof(item) == "RBXScriptConnection" then
