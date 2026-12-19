@@ -437,3 +437,1095 @@ An undockable section cannot be dragged, reordered, or undocked from code (`Popo
 ### Legacy API
 
 `SetDockMode`, `GetDockMode`, `ToggleDockMode` and the window `DockToggle` option belonged to the earlier Dock Toggle button. They remain only so existing scripts keep running and have no effect.
+
+# UI Elements
+
+All element constructors take a configuration table. Most elements expose a root `Frame`, type-specific Roblox instances, `SetVisible(boolean)` (hides or shows without invoking any callback), and `Destroy()`. Every element accepts `ListOrder` (default `0`).
+
+### Callback timing
+
+| Element      | User interaction | Programmatic setter                        | Initial default |
+| ------------ | ---------------- | ------------------------------------------ | --------------- |
+| Button       | Yes              | N/A                                        | No              |
+| Slider       | Yes              | `SetValue` fires                           | No, including NaN defaults |
+| Toggle       | Yes              | `SetValue` fires                           | No              |
+| Checkbox     | Yes              | `SetValue` fires, only if the value changed | No             |
+| Label        | None             | N/A                                        | N/A             |
+| Divider      | None             | N/A                                        | N/A             |
+| Dropdown     | Yes              | `SetSelectedOption` fires                  | No              |
+| Multi-select | Yes              | `SetSelected` / `ClearSelected` fire       | No              |
+| Option Grid  | Yes              | `SetSelectedOption` fires                  | No              |
+| TextBox      | On focus loss    | `SetText` fires                            | No              |
+| TextArea     | On every text change | `SetText` fires, only if the text changed | No           |
+| Keybind      | Binding changes  | `SetInput` / `ClearInput` fire             | No              |
+| Color picker | Color changes    | `SetColor` fires                           | No              |
+| Progress bar | N/A              | `SetValue` fires, only if the value changed | No             |
+
+## Button
+
+```lua
+local button = section:AddButton({
+	Text = "Run",
+	Callback = function()
+		print("Run")
+	end,
+})
+
+button:SetText("Run Again")
+```
+
+### Configuration
+
+| Field       | Type          | Default    | Description                     |
+| ----------- | ------------- | ---------- | ------------------------------- |
+| `Text`      | `string?`     | `"Button"` | Button text                     |
+| `ListOrder` | `number?`     | `0`        | Layout order                    |
+| `Callback`  | `(() -> ())?` | None       | Runs when the button is pressed |
+
+### Methods
+
+`SetVisible(boolean)`, `SetText(string)`, `Destroy()`
+
+### Exposed instances
+
+`Frame` (`Frame`), `Button` (`TextButton`)
+
+## Slider
+
+```lua
+local slider = section:AddSlider({
+	Text = "Speed",
+	Min = 0,
+	Max = 20,
+	Default = 5,
+	Increment = 0.5,
+	Decimals = 1,
+	Callback = function(value)
+		print(value)
+	end,
+})
+
+slider:SetValue(7.5)
+local value = slider:GetValue()
+```
+
+### Configuration
+
+| Field       | Type                | Default                                 | Description                |
+| ----------- | ------------------- | --------------------------------------- | -------------------------- |
+| `Text`      | `string?`           | `"Slider"`                              | Slider title               |
+| `Min`       | `number?`           | `0`                                     | Minimum                    |
+| `Max`       | `number?`           | `100`                                   | Maximum (must be `> Min`)  |
+| `Default`   | `number?`           | `Min`                                   | Initial value              |
+| `Increment` | `number?`           | `1`                                     | Rounding increment; `0` disables rounding |
+| `Decimals`  | `number?`           | `2` when `Increment < 1`, otherwise `0` | Display precision only     |
+| `ListOrder` | `number?`           | `0`                                     | Layout order               |
+| `Callback`  | `((number) -> ())?` | None                                    | Receives the current value |
+
+Interactive changes and `SetValue` round to the nearest multiple of `Increment` (anchored to zero, not `Min`) and clamp to `[Min, Max]`. `Default` is used as-is at construction and is **not** passed through this rounding and clamping, so keep it within range and aligned to your increment.
+
+Construction never invokes the slider callback, including when `Default = 0/0`.
+
+The slider also has a numeric text entry (invalid text on focus loss reverts to the current value) and supports mouse and touch dragging, firing the callback continuously while dragging.
+
+### Methods
+
+`SetVisible(boolean)`, `SetValue(number)` (fires `Callback`), `GetValue()` returns `number`, `Destroy()`
+
+## Toggle
+
+```lua
+local toggle = section:AddToggle({
+	Text = "Auto Save",
+	Default = false,
+	Callback = function(enabled)
+		print(enabled)
+	end,
+})
+
+toggle:SetValue(true)
+local enabled = toggle:GetValue()
+```
+
+### Configuration
+
+| Field       | Type                 | Default    |
+| ----------- | -------------------- | ---------- |
+| `Text`      | `string?`            | `"Toggle"` |
+| `Default`   | `boolean?`           | `false`    |
+| `ListOrder` | `number?`            | `0`        |
+| `Callback`  | `((boolean) -> ())?` | None       |
+
+The initial state does not invoke the callback.
+
+### Methods
+
+`SetVisible(boolean)`, `SetValue(boolean)` (fires `Callback`), `GetValue()` returns `boolean`, `Destroy()`
+
+### Exposed instances
+
+`Frame` (`Frame`), `Label` (`TextLabel`)
+
+## Checkbox
+
+An independent true/false setting, drawn as a box with a check mark. Use it for related options that belong together (for example a group of graphics settings). It is visually distinct from the pill-shaped [Toggle](#toggle) and is **not** a radio button: every checkbox is independent.
+
+```lua
+local shadows = section:AddCheckbox({
+	Text = "Shadows",
+	Default = true,
+	Callback = function(checked)
+		print("Shadows:", checked)
+	end,
+})
+
+shadows:SetValue(false)
+print(shadows:GetValue()) -- false
+```
+
+### Configuration
+
+| Field       | Type                 | Default      | Description |
+| ----------- | -------------------- | ------------ | ----------- |
+| `Text`      | `string?`            | `"Checkbox"` | Label text |
+| `Default`   | `boolean?`           | `false`      | Initial state |
+| `ListOrder` | `number?`            | `0`          | Layout order |
+| `Callback`  | `((boolean) -> ())?` | None         | Receives the new state |
+
+The box fill, border and check mark animate between states, and the colors follow the theme. The initial state does not invoke the callback. `SetValue` invokes it only when the state actually changes.
+
+### Methods
+
+`SetVisible(boolean)`, `SetText(string)`, `SetValue(boolean)`, `GetValue()` returns `boolean`, `Destroy()`
+
+### Exposed instances
+
+`Frame` (`Frame`), `Label` (`TextLabel`), `Box` (`Frame`)
+
+## Label
+
+```lua
+local label = section:AddLabel({
+	Text = "Status: Ready",
+})
+
+label:SetText("Status: Running")
+local text = label:GetText()
+```
+
+### Configuration
+
+| Field       | Type      | Default   |
+| ----------- | --------- | --------- |
+| `Text`      | `string?` | `"Label"` |
+| `ListOrder` | `number?` | `0`       |
+
+### Methods
+
+`SetVisible(boolean)`, `SetText(string)`, `GetText()` returns `string`, `Destroy()`
+
+### Exposed instances
+
+`Frame` (`Frame`), `Label` (`TextLabel`)
+
+## Divider
+
+A lightweight horizontal separator for grouping elements inside a section. It stretches to the section's width and is not interactive. The configuration table is optional.
+
+```lua
+section:AddButton({ Text = "Enable all" })
+local divider = section:AddDivider({
+	Thickness = 2,
+	Transparency = 0.5,
+	Spacing = 6,
+})
+section:AddButton({ Text = "Disable all" })
+
+divider:SetThickness(1)
+```
+
+### Configuration
+
+| Field          | Type      | Default            | Description |
+| -------------- | --------- | ------------------ | ----------- |
+| `Thickness`    | `number?` | `1`                | Line thickness in pixels (minimum `1`) |
+| `Transparency` | `number?` | `0`                | Line transparency, `0`-`1` |
+| `Spacing`      | `number?` | `4`                | Empty space above and below the line, in pixels |
+| `Color`        | `Color3?` | Theme `Border`     | Custom line color. A custom color is not recolored by `SetTheme` |
+| `ListOrder`    | `number?` | `0`                | Layout order |
+
+### Methods
+
+`SetVisible(boolean)`, `SetThickness(number)`, `SetSpacing(number)`, `SetTransparency(number)`, `Destroy()`
+
+### Exposed instances
+
+`Frame` (`Frame`, the full row), `Line` (`Frame`, the visible line)
+
+## Dropdown
+
+```lua
+local dropdown = section:AddDropdown({
+	Text = "Mode",
+	Options = { "Normal", "Fast", "Safe" },
+	Default = "Normal",
+	Searchable = true,
+	Callback = function(option)
+		print(option)
+	end,
+})
+
+dropdown:AddOption("Custom")
+dropdown:SetSelectedOption("Fast")
+local selected = dropdown:GetSelected()
+```
+
+### Configuration
+
+| Field        | Type                | Default         | Description                          |
+| ------------ | ------------------- | --------------- | ------------------------------------ |
+| `Text`       | `string?`           | `"Select..."`   | Placeholder when nothing is selected |
+| `Options`    | `{string}`          | `{}` if omitted | Available options                    |
+| `Default`    | `string?`           | None            | Initial selection                    |
+| `Searchable` | `boolean?`          | `false`         | Adds a search field when open        |
+| `ListOrder`  | `number?`           | `0`             | Layout order                         |
+| `Callback`   | `((string) -> ())?` | None            | Receives the selected option         |
+
+A valid `Default` initializes the selection without invoking `Callback`; an invalid one is silently ignored.
+
+### Methods
+
+| Method              | Parameters | Returns   | Fires callback? |
+| ------------------- | ---------- | --------- | --------------- |
+| `SetVisible`        | `boolean`  | `nil`     | No              |
+| `AddOption`         | `string`   | `nil`     | No              |
+| `RemoveOption`      | `string`   | `nil`     | No. If the removed option was selected, the selection is cleared without firing the callback |
+| `SetOptions`        | `{string}` | `nil`     | No. Replaces options and clears the selection |
+| `SetSelectedOption` | `string`   | `nil`     | Yes, if the option exists (silently ignored otherwise) |
+| `GetSelected`       | None       | `string?` | No              |
+| `Destroy`           | None       | `nil`     | N/A             |
+
+When `Searchable = true`, matching is case-insensitive substring search; the query clears each time the dropdown opens or closes. The option list becomes scrollable once it is long.
+
+## Multi-Select Dropdown
+
+```lua
+local dropdown = section:AddMultiSelectDropdown({
+	Text = "Targets",
+	Options = { "Players", "NPCs", "Objects" },
+	Default = { "Players" },
+	MaxSelected = 2,
+	Searchable = true,
+	Callback = function(selected)
+		print(table.concat(selected, ", "))
+	end,
+})
+
+dropdown:SetSelected({ "Players", "Objects" })
+local selected = table.clone(dropdown:GetSelected())
+```
+
+### Configuration
+
+| Field         | Type                  | Default         | Description                       |
+| ------------- | --------------------- | --------------- | --------------------------------- |
+| `Text`        | `string?`             | `"Select..."`   | Placeholder with no selections    |
+| `Options`     | `{string}`            | `{}` if omitted | Available options                 |
+| `Default`     | `{string} \| string?` | None            | Initial selection(s); invalid entries are dropped |
+| `MaxSelected` | `number?`             | `math.huge`     | Maximum selected entries          |
+| `Searchable`  | `boolean?`            | `false`         | Adds search                       |
+| `ListOrder`   | `number?`             | `0`             | Layout order                      |
+| `Callback`    | `(({string}) -> ())?` | None            | Receives the full selection table |
+
+Selected values display joined with `", "`. The dropdown stays open when toggling a selection. A valid `Default` initializes the selections without invoking `Callback`.
+
+Once `MaxSelected` is reached, clicking an unselected option does not add it, but the callback still fires with the unchanged selection.
+
+### Methods
+
+| Method          | Parameters | Returns    | Fires callback? |
+| --------------- | ---------- | ---------- | --------------- |
+| `SetVisible`    | `boolean`  | `nil`      | No              |
+| `AddOption`     | `string`   | `nil`      | No              |
+| `RemoveOption`  | `string`   | `nil`      | No              |
+| `SetOptions`    | `{string}` | `nil`      | No              |
+| `SetSelected`   | `{string}` | `nil`      | Yes             |
+| `GetSelected`   | None       | `{string}` | No              |
+| `ClearSelected` | None       | `nil`      | Yes             |
+| `Destroy`       | None       | `nil`      | N/A             |
+
+`SetSelected` replaces the whole selection: unknown values are ignored and it stops adding once `MaxSelected` is hit. It does not deduplicate its input, so pass a list of unique values.
+
+**`GetSelected()` returns the library's actual internal table, and the callback receives that same table.** Clone it before mutating (`table.clone(dropdown:GetSelected())`). Mutating it directly bypasses `MaxSelected`, option validation, and UI updates.
+
+## Option Grid
+
+```lua
+local optionGrid = section:AddOptionGrid({
+	Text = "Sword Selector",
+	CellsInFillDirection = 3,
+	Options = {
+		{
+			Name = "Base Sword",
+			Icon = "rbxassetid://1234567890",
+			Color = Color3.fromRGB(60, 60, 80),
+		},
+		{
+			Name = "Fire Sword",
+			Icon = "rbxassetid://1234567891",
+		},
+	},
+	Default = "Base Sword",
+	Searchable = true,
+	Callback = function(name)
+		print(name)
+	end,
+})
+
+optionGrid:AddOption({
+	Name = "Ice Sword",
+	Icon = "rbxassetid://1234567892",
+})
+
+optionGrid:AddOptions({
+	{ Name = "Storm Sword", Icon = "rbxassetid://1234567893" },
+	{ Name = "Shadow Sword", Icon = "rbxassetid://1234567894" },
+})
+
+optionGrid:RemoveOption("Ice Sword")
+optionGrid:SetSelectedOption("Fire Sword")
+local selected = optionGrid:GetSelected()
+```
+
+### Configuration
+
+| Field                  | Type                               | Default          | Description |
+| ---------------------- | ---------------------------------- | ---------------- | ----------- |
+| `Text`                 | `string?`                          | `"Option Grid"`  | Title shown above the grid |
+| `Options`              | `{OptionGridItem}`                 | `{}` if omitted  | Available options, each with `Name`, optional `Icon`, and optional `Color` |
+| `Default`              | `string?`                          | None             | Initial selection; must match a `Name` in `Options` |
+| `Searchable`           | `boolean?`                         | `false`          | Adds a search field above the grid, with the same matching as Dropdown and Multi-Select |
+| `CellSizeX`            | `UDim?`                            | `UDim.new(0, 64)` | Cell width; overridden by `CellsInFillDirection` |
+| `CellSizeY`            | `UDim?`                            | `UDim.new(0, 64)` without automatic sizing; otherwise matches the computed width | Cell height; an explicit value overrides automatic square sizing |
+| `CellsInFillDirection` | `number?`                          | None             | Positive finite integer; automatically fits this many cells across a row and overrides `MaxCellsX` |
+| `HorizontalAlignment`  | `"Left" \| "Center" \| "Right"?`   | `"Left"`         | Grid's horizontal alignment within the section |
+| `VerticalAlignment`    | `"Top" \| "Center" \| "Bottom"?`   | `"Top"`          | Grid's vertical alignment within the section |
+| `FillDirectionX`       | `"Left" \| "Right"?`               | `"Right"`        | Direction cells fill across a row |
+| `FillDirectionY`       | `"Up" \| "Down"?`                  | `"Down"`         | Direction rows stack |
+| `MaxCellsX`            | `number?`                          | None             | Maximum columns per row (see Layout below) |
+| `ListOrder`            | `number?`                          | `0`              | Layout order |
+| `Callback`             | `((string) -> ())?`                | None             | Receives the selected option's `Name` |
+
+Each `Options` entry:
+
+| Field   | Type      | Default                  | Description |
+| ------- | --------- | ------------------------ | ----------- |
+| `Name`  | `string`  | Required                 | Unique identifier and display text; used as the lookup key for `AddOption`, `RemoveOption` and `SetSelectedOption`, so keep values unique |
+| `Icon`  | `string?` | None                     | Asset ID for the cell's image. If present, `Name` renders as a label docked to the bottom-center of the cell. If absent, `Name` renders centered in the cell instead |
+| `Color` | `Color3?` | Theme `Element` color    | Cell background color. A custom color is not recolored by `SetTheme` |
+
+A valid `Default` initializes the selection without invoking `Callback`. An unmatched `Default` logs a warning and leaves the grid with nothing selected rather than erroring.
+
+### Layout
+
+The grid fills horizontally. `FillDirectionX` and `FillDirectionY` select the starting corner and direction; they do not switch the layout to vertical filling.
+
+With `CellsInFillDirection = n`, cell width is calculated as `(gridWidth - 8 - 6 * (n - 1)) / n`, with a minimum of 1 pixel. The grid has 4-pixel outer padding on each side and 6-pixel gaps. Width calculations use the scroll frame's full width (in UI units), independently of scrollbar visibility, so a scrollbar appearing cannot repeatedly shrink and enlarge square cells. Extremely narrow containers cannot fit arbitrary counts once cells reach the 1-pixel minimum.
+
+When `CellSizeY` is omitted, automatic sizing makes cells square and updates both dimensions on resize. Provide `CellSizeY` to keep automatic widths with a custom height:
+
+```lua
+local flatGrid = section:AddOptionGrid({
+	Text = "Mode",
+	CellsInFillDirection = 3,
+	CellSizeY = UDim.new(0, 28),
+	Options = {
+		{ Name = "Normal" },
+		{ Name = "Fast" },
+		{ Name = "Precise" },
+	},
+})
+```
+
+Without `CellsInFillDirection`, `CellSizeX` and `CellSizeY` supply the `UIGridLayout.CellSize` dimensions directly, including their scale and offset components. `MaxCellsX` only limits the number of cells per row; it does not stretch cells. For manually sized rectangular cells:
+
+```lua
+local customGrid = section:AddOptionGrid({
+	Text = "Custom Cells",
+	CellSizeX = UDim.new(0, 90),
+	CellSizeY = UDim.new(0, 28),
+	MaxCellsX = 3,
+	Options = {
+		{ Name = "One" },
+		{ Name = "Two" },
+		{ Name = "Three" },
+	},
+})
+```
+
+The expanded cell viewport is capped at 200 pixels high, with an additional 38 pixels for search when enabled. Offset-only heights use the calculated row count, gaps and outer padding; a nonzero `CellSizeY.Scale` uses the full 200-pixel viewport to give relative heights a stable reference. Content exceeding the viewport scrolls vertically. Resizing recalculates the open dropdown's height.
+
+Automatic sizing applies to the dropdown cells, not the selected-option preview in the header. The preview continues to use the configured dimension offsets, defaulting to 64 pixels per axis.
+
+### Methods
+
+| Method              | Parameters         | Returns   | Fires callback? |
+| ------------------- | ------------------ | --------- | --------------- |
+| `SetVisible`        | `boolean`          | `nil`     | No              |
+| `AddOption`         | `OptionGridItem`   | `nil`     | No              |
+| `AddOptions`        | `{OptionGridItem}` | `nil`     | No. Adds many options and rebuilds the grid once; use this instead of calling `AddOption` in a loop for large batches |
+| `RemoveOption`      | `string`           | `nil`     | No. If the removed option was selected, the selection clears silently |
+| `SetSelectedOption` | `string`           | `nil`     | Yes, if the option exists (silently ignored otherwise) |
+| `GetSelected`       | None               | `string?` | No              |
+| `Destroy`           | None               | `nil`     | N/A             |
+
+When `Searchable = true`, matching is case-insensitive substring search, the same as Dropdown.
+
+## TextBox
+
+```lua
+local input = section:AddTextBox({
+	Text = "Username",
+	PlaceHolder = "Type here...",
+	Callback = function(text)
+		print(text)
+	end,
+})
+
+input:SetText("Simplism")
+local text = input:GetText()
+```
+
+### Configuration
+
+| Field         | Type                | Default          |
+| ------------- | ------------------- | ---------------- |
+| `Text`        | `string?`           | `"Input"`        |
+| `PlaceHolder` | `string?`           | `"Type here..."` |
+| `ListOrder`   | `number?`           | `0`              |
+| `Callback`    | `((string) -> ())?` | None             |
+
+There is no field for initial input text: the input starts empty. The callback fires on focus loss (Enter is not required) and on `SetText`, but not during construction. The control widens into a two-line layout automatically if the title no longer fits alongside the input.
+
+### Methods
+
+`SetVisible(boolean)`, `SetText(string)`, `GetText()` returns `string`, `Destroy()`
+
+### Exposed instances
+
+`Frame` (`Frame`), `TextBox` (`TextBox`)
+
+## TextArea
+
+A proper multiline input: it wraps text, scrolls when the content is taller than the visible area, keeps the cursor in view while you type or move through the text, and can enforce a character limit.
+
+```lua
+local notes = section:AddTextArea({
+	Text = "Notes",
+	PlaceHolder = "Write something...",
+	Default = "First line\nSecond line",
+	Height = 110,
+	CharacterLimit = 200,
+	Callback = function(text)
+		print("Length:", #text)
+	end,
+})
+
+notes:SetText("Replaced text")
+print(notes:GetText())
+notes:SetCharacterLimit(50)
+```
+
+### Configuration
+
+| Field            | Type                | Default            | Description |
+| ---------------- | ------------------- | ------------------ | ----------- |
+| `Text`           | `string?`           | `"Text Area"`      | Title shown above the input |
+| `Default`        | `string?`           | `""`               | Initial text (trimmed to `CharacterLimit` if one is set) |
+| `PlaceHolder`    | `string?`           | `"Type here..."`   | Placeholder text. `Placeholder` is accepted as an alias |
+| `Height`         | `number?`           | `96`               | Visible height of the input area in pixels (minimum `48`) |
+| `CharacterLimit` | `number?`           | None               | Maximum number of characters (a positive integer). When set, a `count/limit` counter is shown |
+| `ListOrder`      | `number?`           | `0`                | Layout order |
+| `Callback`       | `((string) -> ())?` | None               | Receives the current text on every change |
+
+The text is limited by characters, not bytes, so multi-byte characters count once. Typing or pasting beyond `CharacterLimit` is trimmed to the limit. The border highlights while the input is focused. The callback fires on every text change (including `SetText` when the text differs), but not during construction.
+
+### Methods
+
+| Method                    | Parameters | Returns   | Description |
+| ------------------------- | ---------- | --------- | ----------- |
+| `SetVisible`              | `boolean`  | `nil`     | Shows or hides the element |
+| `SetText`                 | `string`   | `nil`     | Replaces the text (trimmed to the limit) |
+| `GetText`                 | None       | `string`  | Current text |
+| `SetCharacterLimit`       | `number?`  | `nil`     | Sets or removes the limit; existing text is trimmed if it is too long |
+| `GetCharacterLimit`       | None       | `number?` | Current limit |
+| `Destroy`                 | None       | `nil`     | |
+
+### Exposed instances
+
+`Frame` (`Frame`), `TextBox` (`TextBox`)
+
+## Keybind
+
+```lua
+local keybind = section:AddKeybind({
+	Text = "Open Menu",
+	Default = Enum.KeyCode.F,
+	Clearable = true,
+	ListenForInputEnded = false,
+	Callback = function(key)
+		print("Binding:", key)
+	end,
+	InputPressedCallback = function(key)
+		print("Pressed:", key)
+	end,
+})
+
+keybind:SetInput(Enum.KeyCode.G)
+local key = keybind:GetInput()
+```
+
+### Configuration
+
+| Field                  | Type                       | Default     | Description |
+| ---------------------- | -------------------------- | ----------- | ----------- |
+| `Text`                 | `string?`                  | `"Keybind"` | Label |
+| `Default`              | `Enum.KeyCode?`            | `nil`       | Initial key |
+| `ListOrder`            | `number?`                  | `0`         | Layout order |
+| `Clearable`            | `boolean?`                 | `false`     | Shows a clear (`×`) button |
+| `ListenForInputEnded`  | `boolean?`                 | `false`     | Capture the new key on release rather than press |
+| `Callback`             | `((Enum.KeyCode?) -> ())?` | None        | Runs when the binding changes |
+| `InputPressedCallback` | `((Enum.KeyCode) -> ())?`  | None        | Runs when the bound key is pressed |
+
+The initial `Default` does not invoke `Callback`. Rebinding is keyboard-only; `Escape` cancels. `InputPressedCallback` never fires while rebinding and ignores `gameProcessed` input.
+
+`keybind:ClearInput()` works regardless of `Clearable`: that option only controls whether the visible clear button is shown, and clearing invokes `Callback(nil)`.
+
+### Methods
+
+| Method                    | Parameters                  | Returns         |
+| ------------------------- | --------------------------- | --------------- |
+| `SetVisible`              | `boolean`                   | `nil`           |
+| `SetInput`                | `Enum.KeyCode?`             | `nil`           |
+| `GetInput`                | None                        | `Enum.KeyCode?` |
+| `ClearInput`              | None                        | `nil`           |
+| `SetInputPressedCallback` | `((Enum.KeyCode) -> ())?`   | `nil`           |
+| `Destroy`                 | None                        | `nil`           |
+
+`SetInput` and `ClearInput` fire `Callback`. `SetInputPressedCallback` replaces the pressed-key callback without invoking it.
+
+### Exposed instances
+
+`Frame` (`Frame`), `Button` (`TextButton`), `Label` (`TextLabel`)
+
+## Color Picker
+
+```lua
+local picker = section:AddColorPicker({
+	Text = "Accent Color",
+	Default = Color3.fromRGB(88, 101, 242),
+	Callback = function(color)
+		print(color)
+	end,
+})
+
+picker:SetColor(Color3.fromRGB(255, 100, 100))
+local color = picker:GetColor()
+```
+
+### Configuration
+
+| Field       | Type                | Default                     |
+| ----------- | ------------------- | --------------------------- |
+| `Text`      | `string?`           | `"Color"`                   |
+| `Default`   | `Color3?`           | `Color3.fromRGB(255, 0, 0)` |
+| `ListOrder` | `number?`           | `0`                         |
+| `Callback`  | `((Color3) -> ())?` | None                        |
+
+The initial default does not invoke the callback.
+
+Opening the picker shows a saturation/value field, a hue strip, HSV/RGB/HEX text inputs, and preset swatches (see [Preset Colors](#preset-colors)). Hue accepts `0`-`360`; saturation, value, and RGB channels accept `0`-`100` and `0`-`255` respectively and are clamped. HEX accepts `RGB`, `#RGB`, `RRGGBB`, or `#RRGGBB` (case-insensitive); invalid text reverts to the current color. The callback fires on any change: dragging, valid text input, preset selection, or `SetColor`.
+
+Only one picker panel can be open per window; opening another, or clicking outside, closes the current one. The panel positions itself near the picker element, adapts if there is not room, and scales with the window's UI scale.
+
+### Methods
+
+`SetVisible(boolean)`, `SetColor(Color3)`, `GetColor()` returns `Color3`, `Destroy()`
+
+### Exposed instances
+
+`Frame` (`Frame`), `Preview` (`Frame`), `Title` (`TextLabel`), `Window` (the owning window object)
+
+## Progress Bar (inline)
+
+A progress bar that lives inside a section, for smaller operations and statistics (experience, completion, the state of one task). For a prominent, screen-level loading bar, see [Global Progress Bars](#global-progress-bars); both share the same value logic and animation.
+
+```lua
+local xp = section:AddProgressBar({
+	Text = "Experience",
+	Max = 1000,
+	Default = 250,
+	Format = function(value, max)
+		return string.format("%d / %d XP", value, max)
+	end,
+})
+
+xp:SetValue(xp:GetValue() + 100)
+print(xp:GetPercent()) -- 35
+```
+
+### Configuration
+
+| Field            | Type                                | Default | Description |
+| ---------------- | ----------------------------------- | ------- | ----------- |
+| `Text`           | `string?`                           | None    | Title shown above the bar |
+| `Default`        | `number?`                           | `0`     | Initial value (clamped to `0`-`Max`). `Value` is accepted as an alias |
+| `Max`            | `number?`                           | `100`   | Maximum value; must be greater than `0` |
+| `ShowPercentage` | `boolean?`                          | `true`  | Shows `NN%` on the right of the title row |
+| `Format`         | `((number, number) -> string)?`     | None    | Receives `(value, max)` and returns the text for the right side; replaces the percentage |
+| `ValueText`      | `string?`                           | None    | Fixed text for the right side; takes priority over `Format` and the percentage |
+| `ListOrder`      | `number?`                           | `0`     | Layout order |
+| `Callback`       | `((number) -> ())?`                 | None    | Receives the new value when `SetValue` changes it |
+
+The bar animates smoothly whenever its value or maximum changes. The title row is shown when `Text`, `ShowPercentage`, `Format` or `ValueText` is set; without any of these the bar is a compact 26-pixel row. Invalid numbers (NaN, infinity, non-numbers) are ignored by the setters. The callback does not fire at construction.
+
+### Methods
+
+| Method          | Parameters | Returns  | Description |
+| --------------- | ---------- | -------- | ----------- |
+| `SetVisible`    | `boolean`  | `nil`    | Shows or hides the element |
+| `SetValue`      | `number`   | `nil`    | Sets the value (clamped); fires `Callback` if it changed |
+| `GetValue`      | None       | `number` | Current value |
+| `SetMax`        | `number`   | `nil`    | Sets the maximum (must be greater than `0`); the value is clamped |
+| `GetMax`        | None       | `number` | Current maximum |
+| `GetPercent`    | None       | `number` | Progress from `0` to `100` |
+| `SetText`       | `string`   | `nil`    | Changes the title |
+| `SetValueText`  | `string?`  | `nil`    | Sets fixed right-hand text; pass `nil` to go back to `Format` or the percentage |
+| `Destroy`       | None       | `nil`    | |
+
+### Exposed instances
+
+`Frame` (`Frame`), `Label` (`TextLabel`), `ValueLabel` (`TextLabel`), `Fill` (`Frame`)
+
+# Theming
+
+```lua
+Library:SetTheme({
+	Accent = Color3.fromRGB(120, 90, 255),
+	AccentHover = Color3.fromRGB(145, 120, 255),
+	Background = Color3.fromRGB(20, 20, 28),
+})
+```
+
+`Library:SetTheme()` applies the new colors to **every existing element immediately**: windows, tabs, columns, sections, floating panels, element backgrounds, text, borders, strokes, buttons, inputs, dropdown lists, color pickers, toasts, notifications and global progress bars. Anything created afterwards uses the same palette. You can call it as often as you like (for example to build a theme switcher); no colors from earlier themes are left behind, and hover or selected states recolor correctly.
+
+Only the keys you pass change, so a partial table is fine. Unknown keys and values that are not `Color3` are skipped with a warning, so one bad entry does not stop the rest of the table from applying.
+
+Colors you pass explicitly to a single element or toast (an Option Grid cell `Color`, a Divider `Color`, a toast's `BackgroundColor`, and so on) are yours to manage and are not recolored by `SetTheme`. A few fixed colors, such as the picker's black overlays and the semantic toast type colors (`Info`, `Success`, `Warning`, `Error`), are not part of the palette.
+
+### Theme properties
+
+| Property             | Default                          | Primary usage                          |
+| -------------------- | -------------------------------- | -------------------------------------- |
+| `Background`         | `Color3.fromRGB(25, 25, 35)`     | Window and toast/progress backgrounds  |
+| `TopBar`             | `Color3.fromRGB(30, 30, 45)`     | Window and auth title bars             |
+| `TabBar`             | `Color3.fromRGB(22, 22, 32)`     | Tab-bar background                     |
+| `TabActive`          | `Color3.fromRGB(88, 101, 242)`   | Active tabs                            |
+| `TabInactive`        | `Color3.fromRGB(40, 40, 55)`     | Inactive tab controls                  |
+| `TabHover`           | `Color3.fromRGB(50, 50, 70)`     | Tab and control hover states           |
+| `Section`            | `Color3.fromRGB(32, 32, 48)`     | Section body                           |
+| `SectionHeader`      | `Color3.fromRGB(38, 38, 56)`     | Section headers                        |
+| `Element`            | `Color3.fromRGB(40, 40, 58)`     | Element surfaces                       |
+| `ElementHover`       | `Color3.fromRGB(48, 48, 68)`     | Element hover and listening state      |
+| `Accent`             | `Color3.fromRGB(88, 101, 242)`   | Main accent color (grippers, drop indicators, focus rings) |
+| `AccentHover`        | `Color3.fromRGB(108, 121, 255)`  | Accent hover state                     |
+| `Text`               | `Color3.fromRGB(220, 220, 235)`  | Primary text                           |
+| `TextDim`            | `Color3.fromRGB(140, 140, 165)`  | Secondary text                         |
+| `TextMuted`          | `Color3.fromRGB(90, 90, 115)`    | Placeholder and muted text, idle gripper |
+| `Border`             | `Color3.fromRGB(50, 50, 70)`     | General strokes and borders            |
+| `SliderTrack`        | `Color3.fromRGB(50, 50, 70)`     | Slider and progress bar tracks         |
+| `SliderFill`         | `Color3.fromRGB(88, 101, 242)`   | Slider and progress bar fill           |
+| `ToggleOff`          | `Color3.fromRGB(60, 60, 80)`     | Disabled toggles                       |
+| `ToggleOn`           | `Color3.fromRGB(88, 101, 242)`   | Enabled toggles                        |
+| `InputBg`            | `Color3.fromRGB(28, 28, 42)`     | Input backgrounds, unchecked checkboxes |
+| `DropdownBg`         | `Color3.fromRGB(28, 28, 42)`     | Dropdown and picker panels             |
+| `DropdownHover`      | `Color3.fromRGB(45, 45, 65)`     | Dropdown option hover                  |
+| `Shadow`             | `Color3.fromRGB(0, 0, 0)`        | Window shadow                          |
+| `CloseBtn`           | `Color3.fromRGB(255, 75, 75)`    | Close controls                         |
+| `CloseBtnHover`      | `Color3.fromRGB(255, 100, 100)`  | Close-control hover                    |
+| `NotificationBg`     | `Color3.fromRGB(32, 32, 48)`     | Toast and notification background default |
+| `NotificationBorder` | `Color3.fromRGB(88, 101, 242)`   | Global notification border default     |
+
+### Toast theme defaults
+
+`Library.Theme` (`{ TextSize = 14, TextColor = Color3.fromRGB(220, 220, 235) }`) supplies the default text size and color for `Window:Toast()`. `SetTheme({ Text = ... })` also updates `Library.Theme.TextColor` as long as you have not changed it to something else yourself, and toasts already on screen follow the new color. `Library:Notify()` uses the `Text` and `TextDim` palette entries directly.
+
+# Preset Colors
+
+```lua
+Library:SetPresetColors({
+	Color3.fromRGB(255, 0, 0),
+	Color3.fromRGB(0, 255, 0),
+	Color3.fromRGB(0, 0, 255),
+	Color3.fromRGB(255, 255, 255),
+})
+```
+
+SimplismUI includes a default rainbow-style preset palette shown in every color picker. `SetPresetColors` replaces it (the table is stored by reference, see [Edge Cases and Notes](#edge-cases-and-notes)) and does not rebuild color pickers that already exist, so set presets before constructing pickers that should use them.
+
+# Notifications
+
+SimplismUI has two independent notification systems:
+
+1. `Window:Toast()`: configurable, window-local, stacked toasts.
+2. `Library:Notify()`: simpler global bottom-right notifications.
+
+Toast and notification text sizes follow the library text scale (see [Scaling and text size](#scaling-and-text-size)).
+
+## Window Toasts
+
+```lua
+local toast = window:Toast({
+	Text = "Settings saved",
+	Type = "Success",
+	Position = "BottomRight",
+	Duration = 4,
+})
+```
+
+`Window:Toast()` may be called with no configuration table.
+
+### Configuration
+
+| Field              | Type              | Default                   | Description |
+| ------------------ | ----------------- | ------------------------- | ----------- |
+| `Text`             | `string?`         | `""`                      | Toast text (supports rich text) |
+| `Duration`         | `number?`         | `5`                       | Auto-dismiss duration; `0` or negative disables auto-dismiss and the duration bar |
+| `Position`         | `ToastPosition?`  | `"Bottom"`                | `Top` / `TopLeft` / `TopRight` / `Bottom` / `BottomLeft` / `BottomRight`, or a `Vector2` for a custom centered scale position |
+| `Type`             | `ToastType?`      | `"Library"`               | `Library` / `Info` / `Success` / `Warning` / `Error`; sets the default border color |
+| `TextSize`         | `number?`         | `Library.Theme.TextSize`  | Text size (before the text scale is applied) |
+| `TextColor`        | `Color3?`         | `Library.Theme.TextColor` | Text color |
+| `BackgroundColor`  | `Color3?`         | `NotificationBg`          | Background |
+| `BorderColor`      | `Color3?`         | Type's default color      | Border and accent |
+| `ShowDurationBar`  | `boolean?`        | `true`                    | Enables the duration bar |
+| `DurationBarColor` | `Color3?`         | `BorderColor`             | Duration-bar color |
+| `EntranceDuration` | `number?`         | `0.35`                    | Duration, in seconds, of the entrance animation |
+| `ExitDuration`     | `number?`         | `0.3`                     | Duration, in seconds, of the exit animation |
+| `Dismissible`      | `boolean?`        | `true`                    | Allow mouse and touch dismissal |
+| `MaxWidth`         | `number?`         | `360`                     | Maximum width |
+| `Spacing`          | `number?`         | `8`                       | Stack spacing |
+| `SafeAreaPadding`  | `number?`         | `16`                      | Edge padding for named positions |
+| `MaxStackSize`     | `number?`         | `8`                       | Maximum toasts stacked at once; the oldest is dropped once exceeded |
+| `PauseOnHover`     | `boolean?`        | `true`                    | Hovering pauses the countdown and duration bar |
+
+Toasts sharing a position share one stack container; the first active toast at that position effectively sets `Spacing` and `SafeAreaPadding` for the whole stack until it empties, so configure those consistently for toasts at the same position.
+
+### Methods
+
+| Method          | Parameters | Returns | Description |
+| --------------- | ---------- | ------- | ----------- |
+| `Dismiss`       | None       | `nil`   | Plays the exit animation, then removes the toast |
+| `Destroy`       | None       | `nil`   | Removes it immediately |
+| `ResetDuration` | None       | `nil`   | Restarts its configured duration |
+| `SetText`       | `string`   | `nil`   | Updates the text and recalculates the width |
+
+A persistent toast: `Duration = 0, Dismissible = false`, removed later with `toast:Dismiss()`.
+
+## Global Notifications
+
+```lua
+Library:Notify({
+	Title = "Success",
+	Content = "Configuration saved.",
+	Duration = 3,
+})
+```
+
+Unlike `Window:Toast`, `Library:Notify` requires a configuration table. It uses a separate shared `NotificationUI` bottom-right container, animates in, can be dismissed by mouse or touch, auto-closes after `Duration`, and does not return a controller object. Its auto-close timer starts immediately at creation (`Window:Toast`'s starts after the entrance animation finishes), so very short durations can dismiss before the entrance and duration-bar animation has fully played.
+
+### Configuration
+
+| Field                     | Type      | Default                  |
+| ------------------------- | --------- | ------------------------ |
+| `Title`                   | `string?` | `"Notification"`         |
+| `TitleTextSize`           | `number?` | `14`                     |
+| `Content`                 | `string?` | `""`                     |
+| `ContentTextSize`         | `number?` | `12`                     |
+| `Duration`                | `number?` | `3`                      |
+| `NotificationColor`       | `Color3?` | Theme `NotificationBg`   |
+| `NotificationBorderColor` | `Color3?` | Theme `NotificationBorder` |
+| `TitleTextColor`          | `Color3?` | Theme `Text`             |
+| `ContentTextColor`        | `Color3?` | Theme `TextDim`          |
+| `DurationBarColor`        | `Color3?` | `NotificationBorderColor` |
+
+# Global Progress Bars
+
+A global progress bar is a wide, flat bar pinned to the **bottom of the screen**, above the window and every other UI. Use it for loading operations that the user should clearly notice: loading the UI, loading its elements, applying game modifications, and similar tasks. It is created with `Library:ProgressBar()` and is not tied to a window.
+
+```lua
+local loading = Library:ProgressBar({
+	Text = "Loading UI...",
+	Max = 100,
+	OnComplete = function()
+		print("Finished")
+	end,
+})
+
+loading:SetValue(25)
+loading:SetText("Loading elements...")
+loading:SetValue(60)
+loading:SetText("Applying modifications...")
+loading:SetValue(100) -- fades out on its own
+```
+
+**Keep the returned object.** Every call to `Library:ProgressBar()` creates a new bar; the variable you store it in is how you update, cancel or remove it. If a bar should only exist once, check `bar:IsActive()` before creating another.
+
+### Configuration
+
+| Field            | Type                            | Default        | Description |
+| ---------------- | ------------------------------- | -------------- | ----------- |
+| `Text`           | `string?`                       | `"Loading..."` | Label shown above the bar |
+| `Default`        | `number?`                       | `0`            | Initial value (clamped to `0`-`Max`). `Value` is accepted as an alias |
+| `Max`            | `number?`                       | `100`          | Maximum value; must be greater than `0` |
+| `ShowPercentage` | `boolean?`                      | `true`         | Shows `NN%` on the right of the label row |
+| `Format`         | `((number, number) -> string)?` | None           | Receives `(value, max)` and returns the right-hand text; replaces the percentage |
+| `AutoRemove`     | `boolean?`                      | `true`         | Removes the bar automatically once it reaches `Max` |
+| `LingerTime`     | `number?`                       | `0.6`          | Seconds the full bar stays visible before it fades out |
+| `OnComplete`     | `(() -> ())?`                   | None           | Runs when the bar reaches `Max` (only when `AutoRemove` is enabled) |
+| `OnCancel`       | `(() -> ())?`                   | None           | Runs when `Cancel()` is called |
+
+### Appearance and behavior
+
+- The bar sits at the bottom center of the screen, about 60% of the screen width (between 260 and 560 pixels), 54 pixels tall, with the label above the progress track. It matches the theme and follows `SetTheme()`.
+- It renders above the main UI on its own `ScreenGui`.
+- Several bars **stack** vertically (newest at the bottom) instead of overlapping.
+- Progress changes animate smoothly. The text can be changed at any time while the operation runs.
+- When the value reaches `Max` and `AutoRemove` is on, the bar runs `OnComplete`, waits for the animation to finish plus `LingerTime`, then fades out and destroys itself. If the value drops below `Max` again before it fades, the removal is cancelled.
+- A bar created already at its maximum completes immediately.
+
+### Methods
+
+| Method          | Parameters | Returns   | Description |
+| --------------- | ---------- | --------- | ----------- |
+| `SetText`       | `string`   | `nil`     | Changes the label |
+| `GetText`       | None       | `string`  | Current label |
+| `SetValue`      | `number`   | `nil`     | Sets the value (clamped to `0`-`Max`) |
+| `GetValue`      | None       | `number`  | Current value |
+| `SetMax`        | `number`   | `nil`     | Sets the maximum (must be greater than `0`) |
+| `GetMax`        | None       | `number`  | Current maximum |
+| `GetPercent`    | None       | `number`  | Progress from `0` to `100` |
+| `IsActive`      | None       | `boolean` | `true` until the bar is fading out or destroyed |
+| `Remove`        | None       | `nil`     | Fades the bar out without running `OnCancel` |
+| `Cancel`        | None       | `nil`     | Runs `OnCancel`, then fades the bar out |
+| `Destroy`       | None       | `nil`     | Removes the bar immediately, without animation |
+
+Value and maximum changes are ignored once a bar is fading out, and nothing works after it has been destroyed. `Library:Unload()` destroys all global progress bars.
+
+```lua
+local download = Library:ProgressBar({
+	Text = "Downloading...",
+	Max = 50,
+	Format = function(value, max)
+		return string.format("%d / %d MB", value, max)
+	end,
+	OnCancel = function()
+		print("Download cancelled")
+	end,
+})
+
+-- Later, for example from a button callback:
+download:Cancel()
+```
+
+# Authentication UI
+
+```lua
+local auth = Library:NewAuth({
+	Title = "Access",
+	GetKey = function()
+		print("Provide the key acquisition flow")
+	end,
+	Auth = function(key)
+		return key == "example-key"
+	end,
+	OnSuccess = function()
+		print("Authenticated")
+	end,
+})
+```
+
+The configuration table is optional.
+
+### Configuration
+
+| Field       | Type                 | Default        | Description |
+| ----------- | -------------------- | -------------- | ----------- |
+| `Title`     | `string?`            | `"Key System"` | UI title |
+| `GetKey`    | `(() -> ())?`        | None           | Runs (via `task.spawn`) when `GET KEY` is pressed |
+| `Auth`      | `((string) -> any)?` | None           | Validates the entered key; a truthy return means success. Without this, activation always fails |
+| `OnSuccess` | `(() -> ())?`        | None           | Runs after successful authentication |
+
+Pressing `ACTIVATE` calls `Auth(key)` (wrapped in `pcall`, so a thrown error counts as failure) in a spawned task; on success it shows a success state, waits briefly, then runs `OnSuccess` and closes the UI. `Auth` must be a real Luau function: a C function is rejected at construction.
+
+Returns `{ Close = closeFunction }`. `Close()` animates the UI out and destroys it. The authentication UI is **not** tracked with normal windows, so `Library:Unload()` does not close it; call `Close()` yourself.
+
+# Cleanup
+
+- `element:Destroy()`: removes that element and its UI, disconnecting its own connections.
+- `section:Destroy()`: destroys its tracked elements, connections and frame, and removes its floating panel if it is undocked.
+- `window:Destroy()`: destroys tracked tabs and sections, window-local toasts, floating panels and connections; cancels any drag in progress; closes any open color picker. If SimplismUI created the window's `ScreenGui`, that `ScreenGui` is destroyed too; if you supplied your own via `Parent`, it is preserved.
+- `bar:Destroy()`: removes a global progress bar immediately. Global progress bars are independent of windows, so `window:Destroy()` does not remove them.
+- `Library:Unload()`: destroys every tracked window, the global `NotificationUI`, all global progress bars and their screen, stops any haptic vibration, clears the active-window list and remembered floating-panel positions, and resets preset colors to SimplismUI's defaults. It does **not** reset theme colors set via `SetTheme`, does **not** reset `Library.Theme`, the text scale or the haptics setting, and does **not** close authentication UI (use its `Close()`).
+
+# Complete Example
+
+```lua
+local Library = require(script.Parent.SimplismUI)
+
+local window = Library:Window({
+	Title = "SimplismUI",
+	TabBarLocation = "Left",
+	ToggleKeybind = Enum.KeyCode.RightShift,
+})
+
+local mainTab = window:AddTab({ Title = "Main", Columns = 3 })
+local section = mainTab[1]:NewSection({ Title = "Settings" })
+local selection = mainTab[2]:NewSection({ Title = "Selection" })
+local actions = mainTab[3]:NewSection({ Title = "Actions" })
+local pinned = mainTab[3]:NewSection({ Title = "Pinned", Undockable = false })
+
+local statusLabel = section:AddLabel({ Text = "Status: Ready" })
+
+section:AddToggle({
+	Text = "Enabled",
+	Default = false,
+	Callback = function(enabled)
+		statusLabel:SetText(enabled and "Status: Enabled" or "Status: Disabled")
+	end,
+})
+
+section:AddCheckbox({
+	Text = "Shadows",
+	Default = true,
+	Callback = function(checked)
+		print("Shadows:", checked)
+	end,
+})
+
+section:AddDivider()
+
+section:AddSlider({
+	Text = "Power",
+	Min = 0,
+	Max = 100,
+	Default = 50,
+	Increment = 5,
+	Callback = function(value)
+		print("Power:", value)
+	end,
+})
+
+local xp = section:AddProgressBar({
+	Text = "Experience",
+	Max = 1000,
+	Default = 250,
+})
+
+selection:AddDropdown({
+	Text = "Mode",
+	Options = { "Normal", "Fast", "Precise" },
+	Searchable = true,
+	Callback = function(mode)
+		print("Mode:", mode)
+	end,
+})
+
+selection:AddOptionGrid({
+	Text = "Profile",
+	CellsInFillDirection = 3,
+	CellSizeY = UDim.new(0, 28),
+	Options = {
+		{ Name = "One" },
+		{ Name = "Two" },
+		{ Name = "Three" },
+	},
+	Callback = function(name)
+		print("Profile:", name)
+	end,
+})
+
+selection:AddTextArea({
+	Text = "Notes",
+	Height = 90,
+	CharacterLimit = 200,
+})
+
+actions:AddButton({
+	Text = "Save",
+	Callback = function()
+		window:Toast({
+			Text = "Settings saved",
+			Type = "Success",
+			Position = "BottomRight",
+		})
+		xp:SetValue(xp:GetValue() + 100)
+	end,
+})
+
+actions:AddButton({
+	Text = "Load profile",
+	Callback = function()
+		local loading = Library:ProgressBar({ Text = "Loading profile..." })
+		task.spawn(function()
+			for i = 1, 10 do
+				loading:SetValue(i * 10)
+				task.wait(0.1)
+			end
+		end)
+	end,
+})
+
+pinned:AddLabel({ Text = "This section cannot be undocked." })
+
+-- Drag (PC) or hold (mobile) a section's gripper to undock it, or do it from code:
+actions:Popout({ Size = Vector2.new(260, 200) })
+```
+
+# Edge Cases and Notes
+
+**Silent defaults.** Dropdown, multi-select dropdown, Option Grid, Checkbox, TextArea, Toggle, Keybind and Color Picker defaults initialize their state without invoking `Callback`. Slider defaults are also silent, including `Default = 0/0` (NaN). User interactions and callback-firing programmatic setters retain their documented behavior; explicitly invoke your application logic if it must run once for initial values.
+
+**Slider `NaN`.** Explicitly setting a slider to NaN (`slider:SetValue(0/0)`) puts it in a special state: `GetValue()` returns NaN, the display shows `"nan"`, and the callback receives NaN. This is only reachable by deliberately passing NaN.
+
+**Multi-select internal table.** `GetSelected()` returns the library's live internal table (the callback gets the same reference). Clone it before mutating externally.
+
+**Preset table ownership.** `SetPresetColors` stores your table by reference, and `Library:Unload()` clears and repopulates the active preset table with defaults, which mutates your table if you passed it directly. Pass `table.clone(myPresets)` if you need to keep your own copy independent.
+
+**Color picker switching quickly.** Opening a new picker while another is closing can occasionally leave the shared dimming overlay hidden while the new picker is still open; the picker itself still works normally.
+
+**Duplicate option strings.** Dropdown options and Option Grid names are used as internal lookup keys. Keep them unique, especially when using search, multi-select, or dynamic option changes.
+
+**`AddOption` in a loop is O(n²).** Each `AddOption` call on an Option Grid rebuilds the entire grid (destroying and recreating every existing cell), so adding options one at a time in a loop costs quadratic time as the list grows. Use `AddOptions` to add many options in one rebuild.
+
+**Haptics depend on the device.** Vibration is played through Roblox's `HapticService` using the touch input device. Support varies by device and Roblox client; some devices report no support but still vibrate, so SimplismUI does not check for support before trying. If the device ignores the request, nothing happens and no error occurs. Haptics are only played for touch input.
+
+**Global progress bar `OnComplete` and `AutoRemove`.** `OnComplete` runs as part of automatic removal, so a bar created with `AutoRemove = false` stays on screen at its maximum and never runs `OnComplete`; remove it yourself with `Remove()`.
+
+**Text scale is library-wide.** `TextScale` and `Library:SetTextScale()` affect all windows. Text created with an explicit size (such as toast and notification text sizes) is multiplied by the current text scale at creation, so toasts that are already visible keep the size they were created with.
+
+**Floating panels remember layout.** A section's last floating position and size are kept for the next time it is undocked, until `Library:Unload()`.
+
+**Pressing the gripper quickly after a drag.** For a fraction of a second after a drag ends, the gripper and header ignore new presses, which prevents accidental collapses or immediate re-drags when your finger or cursor lands on the same spot.
+
+# Behavior Changes and Migration
+
+These notes are for scripts written against earlier versions of the library.
+
+| Area | Earlier behavior | Current behavior |
+| ---- | ---------------- | ---------------- |
+| `Library:SetTheme()` | Only applied to elements created afterwards | Recolors every existing element immediately, and new elements use the new theme. Invalid values are skipped with a warning |
+| Detaching sections | A popout button on the section header and a dock button on the floating panel | Drag-and-drop with the gripper (hold on mobile), with a drop indicator and animations. `Section:Popout()`, `Dock()`, `TogglePopout()` and `IsPoppedOut()` still work |
+| Mobile docking | A per-section Dock Toggle button and a docking mode | Hold the gripper for one second. `SetDockMode`, `GetDockMode`, `ToggleDockMode` and the window `DockToggle` option remain as no-ops so old scripts keep running |
+| Window size on small screens | Fixed ideal size, shrunk proportionally | Touch-aware sizing that uses most of the screen width, plus automatic UI scale and text scale (see [Scaling and text size](#scaling-and-text-size)) |
+| Option Grid `CellSize` | `CellSize = UDim2.new(...)` | No longer supported. Replace `CellSize = UDim2.new(xScale, xOffset, yScale, yOffset)` with `CellSizeX = UDim.new(xScale, xOffset)` and `CellSizeY = UDim.new(yScale, yOffset)`. Omit `CellSizeY` when using `CellsInFillDirection` for automatic squares |
+| Toast exit animation | Documented default of `0.25` seconds | `ExitDuration` defaults to `0.3` seconds |
