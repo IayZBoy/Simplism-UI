@@ -3967,6 +3967,7 @@ function CheckboxElement.new(section, config: CheckboxConfig): CheckboxElement
 	})
 	AddCorner(box, 5)
 	local boxStroke = AddStroke(box, checked and T.Accent or T.Border, 2)
+	boxStroke.BorderStrokePosition = Enum.BorderStrokePosition.Center
 
 	local shortBar = Create("Frame", {
 		Name = "CheckShort",
@@ -5309,9 +5310,9 @@ end
 
 local POPOUT_MIN_WIDTH = 150
 local POPOUT_MIN_HEIGHT = 84
-local POPOUT_TOP_INSET = 36
-local POPOUT_BOTTOM_INSET = 20
-local POPOUT_SIDE_INSET = 12
+local POPOUT_TOP_INSET = 30
+local POPOUT_BOTTOM_INSET = 10
+local POPOUT_SIDE_INSET = 4
 local POPOUT_CORNER = 10
 local POPOUT_DOUBLE_CLICK = 0.35
 
@@ -5727,11 +5728,7 @@ function Popout:_UpdateContentLayout()
 	local displayHeight = math.max(natural, viewportHeight)
 	self.Content.Size = UD2_N(1, 0, 0, displayHeight)
 	if self._list then
-		if displayHeight > natural + 0.5 then
-			self._list.VerticalFlex = Enum.UIFlexAlignment.SpaceBetween
-		else
-			self._list.VerticalFlex = Enum.UIFlexAlignment.None
-		end
+		self._list.VerticalFlex = Enum.UIFlexAlignment.None
 	end
 end
 
