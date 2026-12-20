@@ -396,7 +396,7 @@ Haptic feedback requires a device and Roblox client that support vibration throu
 A floating section is a panel above the window with its own title, gripper, and resize handles:
 
 - Drag the **gripper strip** to move it. Double-click (or double-tap) the strip to send the section back to its original place.
-- Drag the right edge, bottom edge, or bottom-right corner to resize. The minimum size is 150 x 84, and panels are kept within the screen. A panel's height follows its content until you resize it vertically.
+- Drag the right edge, bottom edge, or bottom-right corner to resize. The minimum size is 150 x 84, and panels are kept within the screen. A panel's height follows its content until you resize it vertically. Elements always keep their natural size and spacing: stretching a panel taller leaves empty space below the content, and shrinking it makes the content scroll.
 - A panel's position and size are remembered for that section for the next time it floats (until `Library:Unload()`).
 - Panels stay visible when the window is hidden, scale with the window's UI scale, and render above all window content.
 - Opening a color picker from a floating section dims the panel behind it and closes if you click outside.
